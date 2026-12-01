@@ -6,7 +6,7 @@
 # SOURCE_DIR defaults to this repository and OUT_DIR to ./dist. The tarball
 # holds a relocatable tree for scripts/install.sh --user:
 #
-#   bin/synclens
+#   bin/synclens, bin/synclensctl
 #   share/applications/synclens.desktop
 #   share/icons/hicolor/scalable/{apps,status}/synclens*.svg
 #   share/systemd/user/synclens.service   ($XDG_DATA_HOME/systemd/user)
