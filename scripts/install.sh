@@ -257,6 +257,11 @@ install_user() {
 	mv -f "${bin}.new" "${bin}"
 	local list="${FILES_LIST}.new"
 	echo "${bin}" >"${list}"
+	# The command-line client, from 0.2.8 on.
+	if [[ -x "${root}/bin/synclensctl" ]]; then
+		install -m755 "${root}/bin/synclensctl" "${PREFIX}/bin/synclensctl"
+		echo "${PREFIX}/bin/synclensctl" >>"${list}"
+	fi
 
 	local share_files f dest
 	share_files="$(find "${root}/share" -type f)"

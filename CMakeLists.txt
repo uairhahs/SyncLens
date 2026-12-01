@@ -68,6 +68,21 @@ target_link_libraries(synclens PRIVATE
     Qt6::Svg
 )
 
+# synclensctl: command-line client for the WebUI API. Core and Network only,
+# so it runs on a headless host.
+qt_add_executable(synclensctl
+    src/cli/main.cpp
+    src/api/ResilioClient.h
+    src/api/ResilioClient.cpp
+    src/settings/SettingsManager.h
+    src/settings/SettingsManager.cpp
+    src/settings/CredentialStore.h
+    src/settings/CredentialStore.cpp
+)
+target_link_libraries(synclensctl PRIVATE Qt6::Core Qt6::Network)
+target_include_directories(synclensctl PRIVATE src)
+target_compile_definitions(synclensctl PRIVATE SYNCLENS_VERSION="${PROJECT_VERSION}")
+
 # Optional: libsecret for secure credential persistence via the
 # freedesktop Secrets Service (GNOME Keyring / KWallet).
 find_package(PkgConfig QUIET)
@@ -78,6 +93,9 @@ if(PkgConfig_FOUND)
         target_compile_definitions(synclens PRIVATE HAS_LIBSECRET)
         target_include_directories(synclens PRIVATE ${LIBSECRET_INCLUDE_DIRS})
         target_link_libraries(synclens PRIVATE ${LIBSECRET_LIBRARIES})
+        target_compile_definitions(synclensctl PRIVATE HAS_LIBSECRET)
+        target_include_directories(synclensctl PRIVATE ${LIBSECRET_INCLUDE_DIRS})
+        target_link_libraries(synclensctl PRIVATE ${LIBSECRET_LIBRARIES})
     else()
         message(STATUS "libsecret not found: credentials not persisted across sessions (install libsecret-1-dev / libsecret to enable)")
     endif()
@@ -86,7 +104,7 @@ endif()
 target_include_directories(synclens PRIVATE src)
 target_compile_definitions(synclens PRIVATE SYNCLENS_VERSION="${PROJECT_VERSION}")
 
-install(TARGETS synclens DESTINATION bin)
+install(TARGETS synclens synclensctl DESTINATION bin)
 install(FILES resources/synclens.desktop DESTINATION share/applications)
 install(FILES resources/icons/synclens.svg DESTINATION share/icons/hicolor/scalable/apps)
 # Tray icons use KDE's current-color-scheme stylesheet so the panel recolours them.

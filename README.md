@@ -137,7 +137,7 @@ cmake --build build
 sudo cmake --install build
 ```
 
-This installs the `synclens` binary, desktop entry, app icon and systemd user service. Omit `-DCMAKE_INSTALL_PREFIX=/usr` to install under `/usr/local` instead. Files installed this way are not tracked by your package manager.
+This installs the `synclens` and `synclensctl` binaries, desktop entry, app icon and systemd user service. Omit `-DCMAKE_INSTALL_PREFIX=/usr` to install under `/usr/local` instead. Files installed this way are not tracked by your package manager.
 
 - **Update:** `git pull`, then run the `cmake --build` and `sudo cmake --install` lines again.
 - **Uninstall:** `sudo xargs rm < build/install_manifest.txt`.
@@ -266,6 +266,22 @@ systemctl --user disable --now synclens.service
 The service unit is installed to `$PREFIX/lib/systemd/user/synclens.service` and targets `graphical-session.target`, so it starts only after your desktop session is ready.
 
 ---
+
+## Command line (`synclensctl`)
+
+`synclensctl` talks to Resilio Sync through the WebUI's API, so it works on a headless host and in scripts. It uses the instances and saved logins from SyncLens; pass `--url` and `--user` with `SYNCLENS_PASSWORD` or `--password-file` to reach another server.
+
+```bash
+synclensctl instances                     # instances saved in SyncLens
+synclensctl folders                       # state, online/total peers, size, path
+synclensctl peers Documents               # a folder's peers and when each was last seen
+synclensctl stale --days 30 --root /sync  # quiet peers and folders, folders in error,
+                                          # and directories under /sync that are not synced
+synclensctl remove Documents              # disconnect it here, keeping its files (asks first)
+synclensctl raw getsyncfolders            # any API action, printed as JSON
+```
+
+`remove` leaves the folder on other devices and its files in place unless you add `--all-devices` or `--delete-files`. `--json` prints `folders` and `peers` as JSON. The API is undocumented: the actions come from the WebUI's own code, so a Resilio update can change them. `raw` lets you call one before `synclensctl` has a command for it.
 
 ## Contributing
 
