@@ -45,8 +45,11 @@ QByteArray ResilioClient::send(const QUrl &url, bool post, int *status,
     const bool ok = reply->error() == QNetworkReply::NoError;
     if (!ok)
     {
+        // Not errorString(): it holds the URL, and with it the token.
         if (*status == 401)
             *error = QStringLiteral("authentication failed (HTTP 401)");
+        else if (*status != 0)
+            *error = QStringLiteral("HTTP %1: %2").arg(*status).arg(QString::fromUtf8(body).trimmed());
         else
             *error = reply->errorString();
     }

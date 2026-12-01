@@ -62,7 +62,10 @@ bool resolveTarget(const QCommandLineParser &p, Target *t, QString *error)
         }
     }
 
-    const Credential saved = CredentialStore::load(t->url);
+    // SyncLens saves the login under the URL as typed, usually ending in /gui/.
+    Credential saved = CredentialStore::load(t->url);
+    if (!saved.valid)
+        saved = CredentialStore::load(ResilioClient::guiUrl(t->url).toString());
     t->username = p.isSet("user") ? p.value("user")
                 : saved.username.isEmpty() ? qEnvironmentVariable("SYNCLENS_USER")
                                            : saved.username;

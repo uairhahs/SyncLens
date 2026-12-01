@@ -281,7 +281,7 @@ synclensctl remove Documents              # disconnect it here, keeping its file
 synclensctl raw getsyncfolders            # any API action, printed as JSON
 ```
 
-`remove` leaves the folder on other devices and its files in place unless you add `--all-devices` or `--delete-files`. `--json` prints `folders` and `peers` as JSON. The API is undocumented: the actions come from the WebUI's own code, so a Resilio update can change them. `raw` lets you call one before `synclensctl` has a command for it.
+`remove` leaves the folder on other devices and its files in place unless you add `--all-devices` or `--delete-files`. Other devices drop a folder removed with `--all-devices` a few seconds later but keep its directory; `stale --root` lists those. `--json` prints `folders` and `peers` as JSON. The API is undocumented: the actions come from the WebUI's own code, so a Resilio update can change them. `raw` lets you call one before `synclensctl` has a command for it.
 
 ## Contributing
 
