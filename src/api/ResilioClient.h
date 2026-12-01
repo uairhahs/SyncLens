@@ -29,9 +29,10 @@ public:
 
 private:
     bool fetchToken(QString *error);
-    // Sends the request and waits for it; returns the body, or a null array
-    // with *status and *error set.
-    QByteArray send(const QUrl &url, bool post, int *status, QString *error);
+    // Sends the request and waits for it. Sets *body and *status either way;
+    // on failure returns false with *error set.
+    bool send(const QUrl &url, bool post, QByteArray *body, int *status,
+              QString *error);
 
     QNetworkAccessManager m_nam;
     QUrl m_gui;

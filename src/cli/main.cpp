@@ -8,13 +8,14 @@
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSet>
 #include <QTextStream>
 
+#include <algorithm>
 #include <cstdio>
 
 namespace
@@ -38,7 +39,7 @@ struct Target
 
 // Picks the instance from --url or --instance (name or id), else SyncLens's
 // default one. The password comes from SYNCLENS_PASSWORD, --password-file or
-// the keyring entry SyncLens saved for that URL, in that order.
+// the keyring entry SyncLens saved for that URL and user, in that order.
 bool resolveTarget(const QCommandLineParser &p, Target *t, QString *error)
 {
     SettingsManager settings;
@@ -48,18 +49,30 @@ bool resolveTarget(const QCommandLineParser &p, Target *t, QString *error)
     }
     else
     {
+        // An id match wins; a name must match exactly one instance.
         const QString want = p.isSet("instance") ? p.value("instance")
                                                  : settings.defaultInstanceId();
+        QStringList byName;
         for (const InstanceConfig &cfg : settings.instances())
         {
-            if (cfg.id == want || cfg.name.compare(want, Qt::CaseInsensitive) == 0)
-                t->url = cfg.url;
+            if (cfg.id == want)
+            {
+                byName = {cfg.url};
+                break;
+            }
+            if (cfg.name.compare(want, Qt::CaseInsensitive) == 0)
+                byName.append(cfg.url);
         }
-        if (t->url.isEmpty())
+        if (byName.size() != 1)
         {
-            *error = QStringLiteral("no SyncLens instance named \"%1\"").arg(want);
+            *error = byName.isEmpty()
+                         ? QStringLiteral("no SyncLens instance named \"%1\"").arg(want)
+                         : QStringLiteral("%1 SyncLens instances are named \"%2\"; use the id from `instances`")
+                               .arg(byName.size())
+                               .arg(want);
             return false;
         }
+        t->url = byName.first();
     }
 
     // SyncLens saves the login under the URL as typed, usually ending in /gui/.
@@ -69,7 +82,7 @@ bool resolveTarget(const QCommandLineParser &p, Target *t, QString *error)
     t->username = p.isSet("user") ? p.value("user")
                 : saved.username.isEmpty() ? qEnvironmentVariable("SYNCLENS_USER")
                                            : saved.username;
-    if (qEnvironmentVariableIsSet("SYNCLENS_PASSWORD"))
+    if (!qEnvironmentVariable("SYNCLENS_PASSWORD").isEmpty())
     {
         t->password = qEnvironmentVariable("SYNCLENS_PASSWORD");
     }
@@ -83,7 +96,7 @@ bool resolveTarget(const QCommandLineParser &p, Target *t, QString *error)
         }
         t->password = QString::fromUtf8(f.readAll()).trimmed();
     }
-    else if (saved.valid)
+    else if (saved.valid && t->username == saved.username)
     {
         t->password = saved.password;
     }
@@ -143,7 +156,9 @@ void printTable(const QList<QStringList> &rows)
         QString line;
         for (qsizetype c = 0; c < row.size(); ++c)
             line += c + 1 < row.size() ? row[c].leftJustified(width[c] + 2) : row[c];
-        out << line.trimmed() << '\n';
+        while (line.endsWith(' '))
+            line.chop(1);
+        out << line << '\n';
     }
     out.flush();
 }
@@ -326,14 +341,14 @@ int cmdStale(ResilioClient &client, int days, const QString &root)
     const qint64 cutoff = QDateTime::currentSecsSinceEpoch() - qint64(days) * 86400;
 
     QList<QStringList> rows = {{"KIND", "FOLDER", "DETAIL"}};
-    QSet<QString> paths;
+    QStringList paths;
     for (const QJsonValue &v : std::as_const(folders))
     {
         const QJsonObject f = v.toObject();
         if (!isConnected(f))
             continue;
         const QString name = f.value("name").toString();
-        paths.insert(f.value("path").toString());
+        paths.append(QDir::cleanPath(f.value("path").toString()));
         if (f.value("error").toInt() != 0)
         {
             const QJsonArray errors = f.value("errors").toArray();
@@ -375,9 +390,13 @@ int cmdStale(ResilioClient &client, int days, const QString &root)
         const QJsonArray dirs = doc.object().value("folders").toArray();
         for (const QJsonValue &d : dirs)
         {
-            const QString dir = d.toString();
+            // A directory holding synced folders is not itself unsynced.
+            const QString dir = QDir::cleanPath(d.toString());
             const QString base = dir.section('/', -1);
-            if (!paths.contains(dir) && !base.startsWith('.'))
+            const bool synced = std::any_of(paths.cbegin(), paths.cend(), [&](const QString &path) {
+                return path == dir || path.startsWith(dir + '/');
+            });
+            if (!synced && !base.startsWith('.'))
                 rows.append({"unsynced-dir", base, dir});
         }
     }
