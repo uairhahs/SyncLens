@@ -67,18 +67,21 @@ Install the latest release, or update to it:
 curl -fsSL https://raw.githubusercontent.com/uairhahs/SyncLens/main/scripts/install.sh | bash
 ```
 
-Run the same command again whenever SyncLens tells you a new version is out. If SyncLens is running, the script restarts it on the new version (through `systemctl --user` if you use the service). From a clone, run `scripts/install.sh` instead. The script reads the latest [release](https://github.com/uairhahs/SyncLens/releases)'s `manifest.json`, checks the download against the SHA-256 listed there, and installs it one of two ways:
+To update, use **Help > Check for Updates** (or click the update notification) and choose **Update Now**: SyncLens runs the new release's install script for you, asking for your password through polkit for the Arch package, then offers to restart on the new version. Every release's notes also start with the install command, and each release carries its own `install.sh`.
+
+You can also run the same command again whenever SyncLens tells you a new version is out. If SyncLens is running, the script restarts it on the new version (through `systemctl --user` if you use the service). From a clone, run `scripts/install.sh` instead. The script reads the latest [release](https://github.com/uairhahs/SyncLens/releases)'s `manifest.json`, checks the download against the SHA-256 listed there, and installs it one of two ways:
 
 - **On Arch** it installs the Arch package with `sudo pacman -U`, so pacman tracks the files and dependencies. If SyncLens was previously installed with `cmake --install`, the package takes over those files.
 - **On other distributions**, or with `--user` on Arch, it installs into `~/.local` for your user only, with no root. This needs your distribution's Qt 6.8 or later with QtWebEngine and QtSvg, plus libsecret; the script checks they are present before installing. For example, on Debian 13 or Ubuntu 25.10 or later: `sudo apt install libqt6webenginewidgets6 libqt6svg6 libsecret-1-0`.
 
 | Option             | Effect                                        |
 | ------------------ | --------------------------------------------- |
-| `--version v0.2.8` | Install that release instead of the latest    |
+| `--version v0.3.0` | Install that release instead of the latest    |
 | `--force`          | Reinstall the same version, or downgrade      |
 | `--user`           | Per-user install even on Arch                 |
 | `--uninstall`      | Remove a per-user install (settings are kept) |
 | `--no-restart`     | Leave a running SyncLens on the old version   |
+| `--yes`            | Install without asking for confirmation       |
 
 Keep one copy per machine: the script refuses a per-user install while the Arch package is installed, and the other way round.
 
@@ -98,7 +101,7 @@ To update, `git pull` and run `makepkg -si` again. After an upgrade pacman remin
 Run it directly:
 
 ```bash
-nix run github:uairhahs/SyncLens/v0.2.8
+nix run github:uairhahs/SyncLens/v0.3.0
 ```
 
 On NixOS, add it as a flake input and include the package in your configuration:
@@ -106,7 +109,7 @@ On NixOS, add it as a flake input and include the package in your configuration:
 ```nix
 # flake.nix
 inputs.synclens = {
-  url = "github:uairhahs/SyncLens/v0.2.8";
+  url = "github:uairhahs/SyncLens/v0.3.0";
   inputs.nixpkgs.follows = "nixpkgs";
 };
 

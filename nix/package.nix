@@ -13,7 +13,7 @@
 
 stdenv.mkDerivation {
   pname = "synclens";
-  version = "0.2.8";
+  version = "0.3.0";
 
   src = lib.cleanSource ../.;
 

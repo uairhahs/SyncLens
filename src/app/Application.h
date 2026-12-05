@@ -9,6 +9,7 @@
 class SingleInstance;
 class SyncInstance;
 class UpdateChecker;
+class UpdateInstaller;
 class ThemeManager;
 class TrayController;
 
@@ -38,6 +39,10 @@ private:
     void onUpdateAvailable(const QString &version, const QString &url);
     void onUpToDate(const QString &latest);
     void onUpdateCheckFailed(const QString &error);
+    // Offer the update found by the last check: install it in place when
+    // this copy can, otherwise point at the release page.
+    void showUpdatePrompt(QWidget *parent);
+    void installUpdate(QWidget *parent);
 
     SingleInstance *m_single;
     SettingsManager *m_settings;
@@ -49,6 +54,10 @@ private:
     QString m_themeScript; // last script sent to the instances
 
     UpdateChecker *m_updateChecker;
+    UpdateInstaller *m_updateInstaller;
+    // The newer release the last check found.
+    QString m_updateVersion;
+    QString m_updateUrl;
     QTimer m_updateTimer;
     // Set while a check started from the Help menu is in flight, so its
     // result is shown in a dialog rather than as a notification.

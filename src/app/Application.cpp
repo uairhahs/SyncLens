@@ -3,6 +3,7 @@
 #include "SingleInstance.h"
 #include "SyncInstance.h"
 #include "UpdateChecker.h"
+#include "UpdateInstaller.h"
 #include "theme/ThemeManager.h"
 #include "settings/SettingsManager.h"
 #include "settings/CredentialStore.h"
@@ -16,6 +17,8 @@
 #include <QIcon>
 #include <QMap>
 #include <QMessageBox>
+#include <QProgressDialog>
+#include <QPushButton>
 #include <QUrl>
 
 namespace
@@ -23,6 +26,8 @@ namespace
 constexpr int kUpdateIntervalMs = 24 * 60 * 60 * 1000;
 // Delay the first automatic check so it doesn't compete with startup.
 constexpr int kFirstUpdateCheckDelayMs = 60 * 1000;
+// Tray notification target that opens the update prompt instead of a URL.
+const QString kUpdateNotifyTarget = QStringLiteral("synclens:update");
 } // namespace
 
 Application::Application(int &argc, char **argv)
@@ -54,8 +59,12 @@ Application::Application(int &argc, char **argv)
             this, forInstance(&SyncInstance::refreshStatus));
     connect(m_tray, &TrayController::reconnectRequested,
             this, forInstance(&SyncInstance::reconnect));
-    connect(m_tray, &TrayController::notificationClicked, this, [](const QString &url)
-            { QDesktopServices::openUrl(QUrl(url)); });
+    connect(m_tray, &TrayController::notificationClicked, this, [this](const QString &url)
+            {
+        if (url == kUpdateNotifyTarget)
+            showUpdatePrompt(nullptr);
+        else
+            QDesktopServices::openUrl(QUrl(url)); });
     connect(m_tray, &TrayController::quitRequested,
             this, &QApplication::quit);
 
@@ -72,6 +81,7 @@ Application::Application(int &argc, char **argv)
             this, &Application::onUpToDate);
     connect(m_updateChecker, &UpdateChecker::failed,
             this, &Application::onUpdateCheckFailed);
+    m_updateInstaller = new UpdateInstaller(this);
     m_updateTimer.setSingleShot(true);
     connect(&m_updateTimer, &QTimer::timeout, this, [this]()
             {
@@ -274,17 +284,12 @@ void Application::onCheckForUpdatesRequested(QWidget *parent)
 
 void Application::onUpdateAvailable(const QString &version, const QString &url)
 {
+    m_updateVersion = version;
+    m_updateUrl = url;
     if (m_interactiveCheck)
     {
         m_interactiveCheck = false;
-        const auto answer = QMessageBox::information(
-            m_interactiveParent, tr("Update available"),
-            tr("SyncLens %1 is available (you have %2).\n\n"
-               "Open the release page?")
-                .arg(version, UpdateChecker::currentVersion()),
-            QMessageBox::Open | QMessageBox::Close, QMessageBox::Open);
-        if (answer == QMessageBox::Open)
-            QDesktopServices::openUrl(QUrl(url));
+        showUpdatePrompt(m_interactiveParent);
         return;
     }
 
@@ -293,11 +298,103 @@ void Application::onUpdateAvailable(const QString &version, const QString &url)
         m_settings->lastNotifiedVersion() == version)
         return;
     m_settings->setLastNotifiedVersion(version);
+    const bool canInstall = m_updateInstaller->canInstall();
     m_tray->notify(
         tr("SyncLens %1 is available").arg(version),
-        tr("You have %1. Click to open the release page.")
-            .arg(UpdateChecker::currentVersion()),
-        url);
+        canInstall ? tr("You have %1. Click to update.").arg(UpdateChecker::currentVersion())
+                   : tr("You have %1. Click to open the release page.")
+                         .arg(UpdateChecker::currentVersion()),
+        canInstall ? kUpdateNotifyTarget : url);
+}
+
+void Application::showUpdatePrompt(QWidget *parent)
+{
+    if (m_updateVersion.isEmpty() || m_updateInstaller->isRunning())
+        return;
+
+    QMessageBox box(QMessageBox::Information, tr("Update available"),
+                    tr("SyncLens %1 is available (you have %2).")
+                        .arg(m_updateVersion, UpdateChecker::currentVersion()),
+                    QMessageBox::NoButton, parent);
+    QPushButton *update = nullptr;
+    if (m_updateInstaller->canInstall())
+    {
+        update = box.addButton(tr("Update Now"), QMessageBox::AcceptRole);
+        if (m_updateInstaller->kind() == UpdateInstaller::Kind::Arch)
+            box.setInformativeText(tr("Installing the Arch package asks for your password."));
+    }
+    else
+    {
+        box.setInformativeText(
+            m_updateInstaller->unsupportedReason() + QLatin1Char(' ') +
+            tr("Or run the install script from a terminal:\n\n"
+               "curl -fsSL https://github.com/uairhahs/SyncLens/releases/latest/download/install.sh | bash"));
+        box.setTextInteractionFlags(Qt::TextSelectableByMouse);
+    }
+    QPushButton *notes = box.addButton(tr("Release Notes"), QMessageBox::ActionRole);
+    box.addButton(QMessageBox::Close);
+    box.setDefaultButton(update ? update : notes);
+    box.exec();
+
+    if (update && box.clickedButton() == update)
+        installUpdate(parent);
+    else if (box.clickedButton() == notes)
+        QDesktopServices::openUrl(QUrl(m_updateUrl));
+}
+
+void Application::installUpdate(QWidget *parentWidget)
+{
+    const QString version = m_updateVersion;
+    // Either may be gone by the time the install finishes.
+    const QPointer<QWidget> parent = parentWidget;
+    const QPointer<QProgressDialog> progress = new QProgressDialog(parentWidget);
+    progress->setWindowTitle(tr("Updating SyncLens"));
+    progress->setLabelText(tr("Updating SyncLens to %1...").arg(version));
+    progress->setRange(0, 0);
+    progress->setCancelButton(nullptr);
+    progress->setMinimumDuration(0);
+    progress->setWindowModality(Qt::ApplicationModal);
+    progress->setAttribute(Qt::WA_DeleteOnClose);
+    progress->setMinimumWidth(420);
+    progress->show();
+
+    auto *outputConn = new QMetaObject::Connection;
+    auto *doneConn = new QMetaObject::Connection;
+    *outputConn = connect(m_updateInstaller, &UpdateInstaller::output, progress,
+                          [progress, version](const QString &line)
+                          { if (progress) progress->setLabelText(tr("Updating SyncLens to %1...\n\n%2").arg(version, line)); });
+    *doneConn = connect(m_updateInstaller, &UpdateInstaller::finished, this,
+                        [this, progress, parent, version, outputConn, doneConn](bool ok, const QString &log)
+                        {
+        disconnect(*outputConn);
+        disconnect(*doneConn);
+        delete outputConn;
+        delete doneConn;
+        if (progress)
+            progress->close();
+
+        if (!ok)
+        {
+            QMessageBox box(QMessageBox::Warning, tr("Update failed"),
+                            tr("SyncLens %1 was not installed.").arg(version),
+                            QMessageBox::Close, parent);
+            box.setInformativeText(log.section(QLatin1Char('\n'), 0, 0));
+            box.setDetailedText(log);
+            box.exec();
+            return;
+        }
+
+        QMessageBox box(QMessageBox::Information, tr("Update installed"),
+                        tr("SyncLens %1 is installed. Restart SyncLens to use it.").arg(version),
+                        QMessageBox::NoButton, parent);
+        QPushButton *restart = box.addButton(tr("Restart Now"), QMessageBox::AcceptRole);
+        box.addButton(tr("Later"), QMessageBox::RejectRole);
+        box.setDefaultButton(restart);
+        box.exec();
+        if (box.clickedButton() == restart)
+            m_updateInstaller->restartApp(); });
+
+    m_updateInstaller->install(version);
 }
 
 void Application::onUpToDate(const QString &latest)

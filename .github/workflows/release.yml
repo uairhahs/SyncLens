@@ -5,8 +5,11 @@ name: Release
 #   synclens-X.Y.Z-1-x86_64.pkg.tar.zst  Arch package (Arch container)
 #   synclens-X.Y.Z-linux-x86_64.tar.gz   per-user tarball (Debian 13, Qt 6.8)
 #   manifest.json                        version, URL and SHA-256 per target
+#   install.sh                           the installer, linked from the notes
 #
-# scripts/install.sh reads manifest.json from the latest release.
+# scripts/install.sh reads manifest.json from the latest release. The release
+# notes start with the install command; the app's updater runs the install.sh
+# attached to the release it updates to.
 #
 # Releases are tagged automatically: on a push to main whose CMakeLists.txt
 # version has no tag yet (a merged `release: X.Y.Z` pull request), the tag job
@@ -184,13 +187,39 @@ jobs:
           for f in ./*.pkg.tar.zst ./*.tar.gz; do
             sha256sum "${f#./}" >"${f}.sha256"
           done
+          # From the workflow's commit, like the build scripts, so rebuilt
+          # older releases get the current installer.
+          install -m755 ../scripts/install.sh install.sh
           ls -l
+
+      - name: Write the install notes
+        run: |
+          base="https://github.com/${GITHUB_REPOSITORY}/releases"
+          cat >"${RUNNER_TEMP}/install-notes.md" <<EOF
+          ## Install or update
+
+          \`\`\`sh
+          curl -fsSL ${base}/latest/download/install.sh | bash
+          \`\`\`
+
+          On Arch this installs the package with pacman; elsewhere it installs into \`~/.local\` (needs Qt 6.8+ with QtWebEngine). To install this release rather than the latest: \`curl -fsSL ${base}/download/${TAG}/install.sh | bash -s -- --version ${TAG}\`. SyncLens can also update itself from **Help > Check for Updates**. See the [README](https://github.com/${GITHUB_REPOSITORY}#installation) for details.
+
+          EOF
 
       - name: Attach to the release
         working-directory: assets
         run: |
+          notes="${RUNNER_TEMP}/install-notes.md"
           if ! gh release view "${TAG}" -R "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             gh release create "${TAG}" -R "${GITHUB_REPOSITORY}" --verify-tag \
-              --title "SyncLens ${TAG#v}" --generate-notes
+              --title "SyncLens ${TAG#v}" --generate-notes --notes-file "${notes}"
+          else
+            # A release made by hand, or by an earlier run: add the install
+            # section once.
+            body="$(gh release view "${TAG}" -R "${GITHUB_REPOSITORY}" --json body -q .body)"
+            if ! grep -q 'download/install.sh' <<<"${body}"; then
+              printf '%s\n\n%s\n' "$(cat "${notes}")" "${body}" >"${notes}.full"
+              gh release edit "${TAG}" -R "${GITHUB_REPOSITORY}" --notes-file "${notes}.full"
+            fi
           fi
           gh release upload "${TAG}" -R "${GITHUB_REPOSITORY}" --clobber ./*
