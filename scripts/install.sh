@@ -14,9 +14,15 @@
 #   --version vX.Y.Z  install that release instead of the latest
 #   --force           reinstall, or downgrade
 #   --no-restart      leave a running SyncLens on the old version
+#   --yes             do not ask before installing (used by the in-app updater)
 #   --uninstall       remove a per-user install
 #
 # Downloads are checked against the SHA-256 in the release's manifest.json.
+#
+# Everything runs from main(), called on the last line, so bash has read the
+# whole script before any of it runs. Piped into bash, the script is bash's
+# stdin; a command reading stdin (pacman's prompt) would otherwise eat the rest
+# of the script.
 set -euo pipefail
 
 REPO="uairhahs/SyncLens"
@@ -32,48 +38,69 @@ RESTART=1
 NEW_ICON_DIRS=0
 MODE=""
 UNINSTALL=0
+ASSUME_YES=0
 
 say() { printf '%s\n' "$*"; }
 die() {
 	say "error: $*" >&2
 	exit 1
 }
-usage() { sed -n '2,18s/^# \{0,1\}//p' "$0"; }
+usage() {
+	cat <<'USAGE'
+Install SyncLens from the latest GitHub release, or update it.
 
-while [[ $# -gt 0 ]]; do
-	case "$1" in
-	--user)
-		MODE=user
-		shift
-		;;
-	--version)
-		TAG="${2:?--version needs a tag, e.g. v0.2.5}"
-		[[ ${TAG} == v* ]] || TAG="v${TAG}"
-		shift 2
-		;;
-	--force)
-		FORCE=1
-		shift
-		;;
-	--uninstall)
-		UNINSTALL=1
-		shift
-		;;
-	--no-restart)
-		RESTART=0
-		shift
-		;;
-	-h | --help)
-		usage
-		exit 0
-		;;
-	*)
-		say "Unknown option: $1" >&2
-		usage >&2
-		exit 2
-		;;
-	esac
-done
+  curl -fsSL https://raw.githubusercontent.com/uairhahs/SyncLens/main/scripts/install.sh | bash
+
+Options:
+  --user            per-user install even on Arch
+  --version vX.Y.Z  install that release instead of the latest
+  --force           reinstall, or downgrade
+  --no-restart      leave a running SyncLens on the old version
+  --yes             do not ask before installing
+  --uninstall       remove a per-user install
+USAGE
+}
+
+parse_args() {
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--user)
+			MODE=user
+			shift
+			;;
+		--version)
+			TAG="${2:?--version needs a tag, e.g. v0.2.5}"
+			[[ ${TAG} == v* ]] || TAG="v${TAG}"
+			shift 2
+			;;
+		--force)
+			FORCE=1
+			shift
+			;;
+		--uninstall)
+			UNINSTALL=1
+			shift
+			;;
+		--no-restart)
+			RESTART=0
+			shift
+			;;
+		-y | --yes)
+			ASSUME_YES=1
+			shift
+			;;
+		-h | --help)
+			usage
+			exit 0
+			;;
+		*)
+			say "Unknown option: $1" >&2
+			usage >&2
+			exit 2
+			;;
+		esac
+	done
+}
 
 refresh_user_caches() {
 	if command -v update-desktop-database >/dev/null; then
@@ -119,7 +146,7 @@ refresh_plasma() {
 
 # ---- per-user uninstall ----------------------------------------------------
 
-if [[ ${UNINSTALL} -eq 1 ]]; then
+uninstall_user() {
 	[[ -f ${FILES_LIST} ]] || die "no per-user install found (${FILES_LIST} missing)"
 	while read -r f; do
 		[[ -n ${f} ]] && rm -f "${f}"
@@ -127,80 +154,78 @@ if [[ ${UNINSTALL} -eq 1 ]]; then
 	rm -rf "${STATE_DIR}"
 	refresh_user_caches
 	say "==> Removed the per-user install. Settings in ~/.config/SyncLens were kept."
-	exit 0
-fi
+}
 
-# ---- pick the install mode -------------------------------------------------
+# ---- pick the install mode, read the manifest, download -----------------------
 
-command -v curl >/dev/null || die "curl is required"
-command -v sha256sum >/dev/null || die "sha256sum is required"
-machine="$(uname -m)"
-[[ ${machine} == "x86_64" ]] || die "release builds are x86_64 only; build from source: https://github.com/${REPO}#from-source"
+# Sets MODE, want, have, url and file; exits 0 when already up to date.
+prepare() {
+	command -v curl >/dev/null || die "curl is required"
+	command -v sha256sum >/dev/null || die "sha256sum is required"
+	local machine
+	machine="$(uname -m)"
+	[[ ${machine} == "x86_64" ]] || die "release builds are x86_64 only; build from source: https://github.com/${REPO}#from-source"
 
-pacman_owned=0
-if command -v pacman >/dev/null && pacman -Q synclens >/dev/null 2>&1; then
-	pacman_owned=1
-fi
-if [[ -z ${MODE} ]]; then
-	if command -v pacman >/dev/null; then MODE=arch; else MODE=user; fi
-fi
-# One copy per machine: two would shadow each other on PATH.
-if [[ ${MODE} == user && ${pacman_owned} -eq 1 ]]; then
-	die "SyncLens is installed as an Arch package; update it without --user, or remove it first (sudo pacman -R synclens)"
-fi
-if [[ ${MODE} == arch && -f ${FILES_LIST} ]]; then
-	die "a per-user install exists in ${PREFIX}; update it with --user, or remove it first (--uninstall)"
-fi
-
-# ---- read the manifest -----------------------------------------------------
-
-if [[ -n ${TAG} ]]; then
-	manifest_url="${RELEASES}/download/${TAG}/manifest.json"
-else
-	manifest_url="${RELEASES}/latest/download/manifest.json"
-fi
-say "==> Reading ${manifest_url}"
-manifest="$(curl -fsSL "${manifest_url}")" || die "cannot read the release manifest (does the release exist?)"
-# Flat enough for sed once whitespace is gone (see scripts/write-manifest.sh).
-flat="$(tr -d '\n ' <<<"${manifest}")"
-want="$(sed -n 's/^{"version":"\([^"]*\)".*/\1/p' <<<"${flat}")"
-if [[ ${MODE} == arch ]]; then target="arch-${machine}"; else target="linux-${machine}"; fi
-matches="$(grep -o "\"${target}\":{" <<<"${flat}" || true)"
-count="$(wc -l <<<"${matches}")"
-[[ ${count} -le 1 ]] || die "the release manifest lists ${target} more than once; not guessing which to install"
-entry="$(sed -n "s/.*\"${target}\":{\([^}]*\)}.*/\1/p" <<<"${flat}")"
-url="$(sed -n 's/.*"url":"\([^"]*\)".*/\1/p' <<<"${entry}")"
-sum="$(sed -n 's/.*"sha256":"\([^"]*\)".*/\1/p' <<<"${entry}")"
-[[ -n ${want} && -n ${url} && -n ${sum} ]] || die "release ${TAG:-latest} has no ${target} build"
-
-# ---- compare versions ------------------------------------------------------
-
-have=""
-if [[ ${MODE} == arch && ${pacman_owned} -eq 1 ]]; then
-	have="$(pacman -Q synclens | awk '{print $2}')"
-	have="${have%-*}"
-elif [[ ${MODE} == user && -f "${STATE_DIR}/VERSION" ]]; then
-	have="$(<"${STATE_DIR}/VERSION")"
-fi
-if [[ -n ${have} && ${FORCE} -eq 0 ]]; then
-	if [[ ${have} == "${want}" ]]; then
-		say "==> SyncLens ${have} is already installed and up to date."
-		exit 0
+	local pacman_owned=0
+	if command -v pacman >/dev/null && pacman -Q synclens >/dev/null 2>&1; then
+		pacman_owned=1
 	fi
-	newest="$(printf '%s\n%s\n' "${have}" "${want}" | sort -V | tail -n1)"
-	[[ ${newest} == "${want}" ]] || die "${want} is older than the installed ${have}; use --force to downgrade"
-fi
+	if [[ -z ${MODE} ]]; then
+		if command -v pacman >/dev/null; then MODE=arch; else MODE=user; fi
+	fi
+	# One copy per machine: two would shadow each other on PATH.
+	if [[ ${MODE} == user && ${pacman_owned} -eq 1 ]]; then
+		die "SyncLens is installed as an Arch package; update it without --user, or remove it first (sudo pacman -R synclens)"
+	fi
+	if [[ ${MODE} == arch && -f ${FILES_LIST} ]]; then
+		die "a per-user install exists in ${PREFIX}; update it with --user, or remove it first (--uninstall)"
+	fi
 
-# ---- download and verify ---------------------------------------------------
+	local manifest_url manifest flat target matches count entry sum newest got
+	if [[ -n ${TAG} ]]; then
+		manifest_url="${RELEASES}/download/${TAG}/manifest.json"
+	else
+		manifest_url="${RELEASES}/latest/download/manifest.json"
+	fi
+	say "==> Reading ${manifest_url}"
+	manifest="$(curl -fsSL "${manifest_url}")" || die "cannot read the release manifest (does the release exist?)"
+	# Flat enough for sed once whitespace is gone (see scripts/write-manifest.sh).
+	flat="$(tr -d '\n ' <<<"${manifest}")"
+	want="$(sed -n 's/^{"version":"\([^"]*\)".*/\1/p' <<<"${flat}")"
+	if [[ ${MODE} == arch ]]; then target="arch-${machine}"; else target="linux-${machine}"; fi
+	matches="$(grep -o "\"${target}\":{" <<<"${flat}" || true)"
+	count="$(wc -l <<<"${matches}")"
+	[[ ${count} -le 1 ]] || die "the release manifest lists ${target} more than once; not guessing which to install"
+	entry="$(sed -n "s/.*\"${target}\":{\([^}]*\)}.*/\1/p" <<<"${flat}")"
+	url="$(sed -n 's/.*"url":"\([^"]*\)".*/\1/p' <<<"${entry}")"
+	sum="$(sed -n 's/.*"sha256":"\([^"]*\)".*/\1/p' <<<"${entry}")"
+	[[ -n ${want} && -n ${url} && -n ${sum} ]] || die "release ${TAG:-latest} has no ${target} build"
 
-tmp="$(mktemp -d)"
-trap 'rm -rf "${tmp}"' EXIT
-file="${tmp}/${url##*/}"
-say "==> Downloading ${url##*/}"
-curl -fL --progress-bar -o "${file}" "${url}" || die "download failed: ${url}"
-got="$(sha256sum "${file}" | cut -d' ' -f1)"
-[[ ${got} == "${sum}" ]] || die "checksum mismatch, not installing (try again)"
-say "==> Checksum OK."
+	have=""
+	if [[ ${MODE} == arch && ${pacman_owned} -eq 1 ]]; then
+		have="$(pacman -Q synclens | awk '{print $2}')"
+		have="${have%-*}"
+	elif [[ ${MODE} == user && -f "${STATE_DIR}/VERSION" ]]; then
+		have="$(<"${STATE_DIR}/VERSION")"
+	fi
+	if [[ -n ${have} && ${FORCE} -eq 0 ]]; then
+		if [[ ${have} == "${want}" ]]; then
+			say "==> SyncLens ${have} is already installed and up to date."
+			exit 0
+		fi
+		newest="$(printf '%s\n%s\n' "${have}" "${want}" | sort -V | tail -n1)"
+		[[ ${newest} == "${want}" ]] || die "${want} is older than the installed ${have}; use --force to downgrade"
+	fi
+
+	tmp="$(mktemp -d)"
+	trap 'rm -rf "${tmp}"' EXIT
+	file="${tmp}/${url##*/}"
+	say "==> Downloading ${url##*/}"
+	curl -fL --progress-bar -o "${file}" "${url}" || die "download failed: ${url}"
+	got="$(sha256sum "${file}" | cut -d' ' -f1)"
+	[[ ${got} == "${sum}" ]] || die "checksum mismatch, not installing (try again)"
+	say "==> Checksum OK."
+}
 
 # ---- Arch package ----------------------------------------------------------
 
@@ -225,7 +250,24 @@ install_arch() {
 			echo "${overwrite[*]}"
 		)")
 	fi
-	sudo pacman "${args[@]}"
+	# pacman's prompt reads stdin, which is this script when piped into bash:
+	# answer it from the terminal, or skip it when there is none.
+	local tty=0
+	if { : </dev/tty; } 2>/dev/null; then tty=1; fi
+	if [[ ${ASSUME_YES} -eq 1 || ${tty} -eq 0 ]]; then
+		args+=(--noconfirm)
+	fi
+	if [[ ${EUID} -eq 0 ]]; then
+		pacman "${args[@]}" </dev/null
+	elif [[ ${tty} -eq 1 ]]; then
+		# shellcheck disable=SC2024 # the terminal is pacman's stdin, not a file to read as root
+		sudo pacman "${args[@]}" </dev/tty
+	elif command -v pkexec >/dev/null; then
+		# No terminal (started from the app): ask through polkit.
+		pkexec pacman "${args[@]}" </dev/null
+	else
+		die "installing needs root: run this from a terminal, or install polkit (pkexec)"
+	fi
 }
 
 # ---- per-user tarball ------------------------------------------------------
@@ -344,16 +386,27 @@ restart_running() {
 	setsid -f "${bin}" </dev/null >/dev/null 2>&1 || say "==> Could not start ${bin}; start SyncLens from your application menu."
 }
 
-if [[ -n ${have} ]]; then
-	say "==> Updating SyncLens ${have} -> ${want} (${MODE})"
-else
-	say "==> Installing SyncLens ${want} (${MODE})"
-fi
-icon_paths="$(icon_dirs)"
-while read -r dir; do
-	[[ -d ${dir} ]] || NEW_ICON_DIRS=1
-done <<<"${icon_paths}"
-if [[ ${MODE} == arch ]]; then install_arch; else install_user; fi
-refresh_plasma
-say "==> SyncLens ${want} is installed."
-restart_running
+main() {
+	parse_args "$@"
+	if [[ ${UNINSTALL} -eq 1 ]]; then
+		uninstall_user
+		exit 0
+	fi
+	prepare
+	if [[ -n ${have} ]]; then
+		say "==> Updating SyncLens ${have} -> ${want} (${MODE})"
+	else
+		say "==> Installing SyncLens ${want} (${MODE})"
+	fi
+	local icon_paths dir
+	icon_paths="$(icon_dirs)"
+	while read -r dir; do
+		[[ -d ${dir} ]] || NEW_ICON_DIRS=1
+	done <<<"${icon_paths}"
+	if [[ ${MODE} == arch ]]; then install_arch; else install_user; fi
+	refresh_plasma
+	say "==> SyncLens ${want} is installed."
+	restart_running
+}
+
+main "$@"

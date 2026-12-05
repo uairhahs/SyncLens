@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SyncLens VERSION 0.2.8 LANGUAGES CXX)
+project(SyncLens VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,6 +31,8 @@ qt_add_executable(synclens
     src/app/QuitOnSignal.cpp
     src/app/UpdateChecker.h
     src/app/UpdateChecker.cpp
+    src/app/UpdateInstaller.h
+    src/app/UpdateInstaller.cpp
 
     src/webview/WebViewHost.h
     src/webview/WebViewHost.cpp
