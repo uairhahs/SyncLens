@@ -43,6 +43,7 @@ signals:
   void configChanged(const InstanceConfig &cfg);
   void manageInstancesRequested();
   void checkForUpdatesRequested(QWidget *parent);
+  void notificationRequested(const QString &id, const QString &title, const QString &message);
 
 private slots:
   void onHealthStateChanged(HealthState state);

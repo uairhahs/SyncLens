@@ -26,6 +26,9 @@ SyncInstance::SyncInstance(InstanceConfig config,
           this, &SyncInstance::reconnect);
   connect(m_window, &MainWindow::checkForUpdatesRequested,
           this, &SyncInstance::checkForUpdatesRequested);
+  connect(m_window, &MainWindow::notificationRequested, this,
+          [this](const QString &title, const QString &message)
+          { emit notificationRequested(m_config.id, title, message); });
 }
 
 SyncInstance::~SyncInstance()

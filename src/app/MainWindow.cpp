@@ -27,6 +27,8 @@ MainWindow::MainWindow(SettingsManager *settings, const InstanceConfig &config,
 
     connect(m_webViewHost, &WebViewHost::reconnectRequested,
             this, &MainWindow::reconnectRequested);
+    connect(m_webViewHost, &WebViewHost::notificationRequested,
+            this, &MainWindow::notificationRequested);
 
     setupMenuBar();
     m_webViewHost->showOfflinePage(tr("Connecting to Resilio Sync..."));

@@ -158,6 +158,8 @@ WebViewHost::WebViewHost(const QString &profileId, QWidget *parent)
     m_fileBridge = new FileBridge([this]()
                                   { return fileIntegrationAllowed(); },
                                   this, this);
+    connect(m_fileBridge, &FileBridge::notificationRequested,
+            this, &WebViewHost::notificationRequested);
 
     createPage();
 

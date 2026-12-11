@@ -31,6 +31,8 @@ constexpr int kUpdateIntervalMs = 24 * 60 * 60 * 1000;
 constexpr int kFirstUpdateCheckDelayMs = 60 * 1000;
 // Tray notification target that opens the update prompt instead of a URL.
 const QString kUpdateNotifyTarget = QStringLiteral("synclens:update");
+// Tray notification target that opens an instance's window: prefix + id.
+const QString kInstanceNotifyPrefix = QStringLiteral("synclens:instance:");
 } // namespace
 
 Application::Application(int &argc, char **argv)
@@ -66,6 +68,8 @@ Application::Application(int &argc, char **argv)
             {
         if (url == kUpdateNotifyTarget)
             showUpdatePrompt(nullptr);
+        else if (url.startsWith(kInstanceNotifyPrefix))
+            switchTo(url.mid(kInstanceNotifyPrefix.size()));
         else
             QDesktopServices::openUrl(QUrl(url)); });
     connect(m_tray, &TrayController::quitRequested,
@@ -159,10 +163,10 @@ int Application::run()
     applyTheme(true);
     for (SyncInstance *inst : std::as_const(m_instances))
         inst->start();
+    if (!m_settings->startMinimized())
+        switchTo(m_settings->defaultInstanceId());
     if (!requestAction.isEmpty())
         handleFileRequest(requestAction, requestPath);
-    else if (!m_settings->startMinimized())
-        switchTo(m_settings->defaultInstanceId());
     scheduleUpdateCheck();
     return exec();
 }
@@ -176,6 +180,11 @@ SyncInstance *Application::addInstance(const InstanceConfig &cfg)
             this, &Application::onCheckForUpdatesRequested);
     connect(inst, &SyncInstance::healthStateChanged,
             m_tray, &TrayController::updateState);
+    // Answers to file manager actions; shown even with notifications off,
+    // since the user just asked for the action.
+    connect(inst, &SyncInstance::notificationRequested, this,
+            [this](const QString &id, const QString &title, const QString &message)
+            { m_tray->notify(title, message, kInstanceNotifyPrefix + id); });
     connect(inst, &SyncInstance::configChanged,
             this, &Application::syncTrayInstances);
     return inst;
@@ -239,7 +248,12 @@ void Application::runOnLocalInstance(const QString &action, const QString &path)
     {
         if (LocalResilio::isServedLocally(QUrl(inst->config().url)))
         {
-            switchTo(inst->config().id);
+            // Selective sync actions answer with a notification; the others
+            // show something in the window.
+            static const QStringList kQuiet = {QStringLiteral("sync"), QStringLiteral("remove-local"),
+                                               QStringLiteral("remove-all")};
+            if (!kQuiet.contains(action))
+                switchTo(inst->config().id);
             inst->runFileRequest(action, path);
             return;
         }

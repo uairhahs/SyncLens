@@ -46,6 +46,7 @@ public:
 
 signals:
     void reconnectRequested();
+    void notificationRequested(const QString &title, const QString &message);
 
 private:
     void onAuthRequired(const QUrl &requestUrl, QAuthenticator *authenticator);

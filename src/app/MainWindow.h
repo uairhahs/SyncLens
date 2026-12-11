@@ -23,6 +23,7 @@ signals:
     void instanceConfigChanged(const InstanceConfig &config);
     void manageInstancesRequested();
     void reconnectRequested();
+    void notificationRequested(const QString &title, const QString &message);
     void checkForUpdatesRequested(QWidget *parent);
 
 protected:

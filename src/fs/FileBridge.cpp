@@ -51,6 +51,11 @@ bool FileBridge::openPath(const QString &path)
     return true;
 }
 
+void FileBridge::notify(const QString &title, const QString &message)
+{
+    emit notificationRequested(title, message);
+}
+
 void FileBridge::choosePaths(int requestId, bool folders, bool multiple,
                              const QString &startDir)
 {

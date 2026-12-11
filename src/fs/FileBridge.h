@@ -28,8 +28,13 @@ public:
     Q_INVOKABLE void choosePaths(int requestId, bool folders, bool multiple,
                                  const QString &startDir);
 
+    // Desktop notification about a file manager action, so an action run
+    // from the file manager gets an answer without bringing SyncLens forward.
+    Q_INVOKABLE void notify(const QString &title, const QString &message);
+
 signals:
     void pathsChosen(int requestId, const QStringList &paths);
+    void notificationRequested(const QString &title, const QString &message);
 
 private:
     std::function<bool()> m_isLocal;

@@ -21,7 +21,9 @@
 //   selective sync: window.requestAction("action=setfilemode&..."), the call
 //     Resilio's own file browser makes; folder get("folderid"),
 //     get("ismanaged"), get("access"), get("secrettype"); getfileslist items
-//     (name, type, selectedfordownload, progress); and the browser-mode
+//     (name, type, selectedfordownload, progress); folder
+//     get("queue_download_files"), get("queue_download_size"),
+//     get("down_eta"), get("onlinepeerscount"); and the browser-mode
 //     row method openTransferLocation(), which opens that file browser
 //   file links in warning dialogs: .modal a[data-path]
 //   folder menu: #folder-context, Resilio's own .openarchive-trigger handler
@@ -428,8 +430,10 @@
     // An item not on this device is a placeholder, NAME.rsls (for folders
     // too); Resilio's file list and setfilemode use NAME.
     var relative = path.slice(root.length + 1).replace(/\.rsls$/, "");
+    // From the file manager: answer with a desktop notification, not a
+    // dialog in a window the user is not looking at.
     var fail = function (message) {
-      window.btalert({ title: folder.get("name"), message: message });
+      tell(folder.get("name"), message);
     };
     if (folder.get("synclevel") !== SYNCLEVEL_SELECTIVE) {
       return fail(
@@ -473,20 +477,23 @@
           outcome,
       );
     };
-    var send = function () {
-      window.requestAction(query).then(onReply, onError);
+    var send = function (name) {
+      window.requestAction(query).then(function (reply) {
+        onReply(reply, name);
+      }, onError);
     };
-    var onReply = function (reply) {
+    var onReply = function (reply, name) {
       // Replies are {status, value}; anything but 200 is a refusal.
       log(JSON.stringify(reply));
       if (!reply || reply.status !== 200) {
         var value = (reply && reply.value) || {};
         var detail = value.message || value.error || (reply && reply.status);
-        fail(
+        return fail(
           "Resilio Sync could not do this" +
             (detail ? " (" + detail + ")." : "."),
         );
       }
+      tell(folder.get("name"), doneMessage(action, name, folder));
     };
     var onError = function (xhr) {
       log("request failed: " + (xhr && xhr.status));
@@ -522,6 +529,10 @@
         var here =
           item.selectedfordownload &&
           (item.type === FT_FOLDER || parseFloat(item.progress) === 1);
+        if (action === "sync" && here) {
+          log("already on this device");
+          return fail("\u201c" + name + "\u201d is already on this device.");
+        }
         if (action === "remove-local" && !here) {
           log("not on this device");
           return fail(
@@ -533,8 +544,61 @@
                 : "."),
           );
         }
-        send();
+        send(name);
       }, onError);
+  }
+
+  function tell(title, message) {
+    if (native) native.notify(title, message);
+    else window.btalert({ title: title, message: message });
+  }
+
+  function formatSize(bytes) {
+    var units = ["bytes", "KB", "MB", "GB", "TB"];
+    var i = 0;
+    for (; bytes >= 1000 && i < units.length - 1; i++) bytes /= 1000;
+    return (i ? bytes.toFixed(bytes < 10 ? 1 : 0) : bytes) + " " + units[i];
+  }
+
+  function formatDuration(seconds) {
+    var hours = Math.floor(seconds / 3600);
+    var minutes = Math.round((seconds % 3600) / 60);
+    if (!hours) return Math.max(minutes, 1) + " min";
+    return hours + " h " + minutes + " min";
+  }
+
+  // What happens next, so a download queued behind others does not look
+  // like a request that did nothing.
+  function doneMessage(action, name, folder) {
+    var quoted = "\u201c" + name + "\u201d";
+    if (action === "remove-all")
+      return quoted + " will be removed from all devices.";
+    if (action === "remove-local")
+      return (
+        quoted +
+        " will be removed from this device. Other devices keep it; " +
+        "double-click its .rsls placeholder to get it back."
+      );
+    var message = quoted + " will download to this device.";
+    var waiting = folder.get("queue_download_files") || 0;
+    if (folder.get("onlinepeerscount") === 0) {
+      message +=
+        " No device that has " +
+        folder.get("name") +
+        " is online, so it will download when one is.";
+    } else if (waiting > 1) {
+      message +=
+        " " +
+        waiting.toLocaleString() +
+        " files (" +
+        formatSize(folder.get("queue_download_size") || 0) +
+        ") are waiting to download in " +
+        folder.get("name") +
+        ", and Resilio Sync downloads them in its own order";
+      var eta = folder.get("down_eta");
+      message += eta > 0 ? ": about " + formatDuration(eta) + " to go." : ".";
+    }
+    return message;
   }
 
   function handleRequest(action, path, id) {
@@ -543,6 +607,8 @@
     var folder = folderForPath(path);
     if (folder && /^(sync|remove-local|remove-all)$/.test(action)) {
       setFileMode(action, folder, path);
+    } else if (/^(sync|remove-local|remove-all)$/.test(action)) {
+      tell("Not synced", path + " is not in a folder Resilio Sync syncs.");
     } else if (action === "add") {
       if (folder) showFolder(folder);
       else addFolder(path);
