@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QStandardPaths>
 #include <QTextStream>
 
@@ -93,40 +94,74 @@ bool SettingsManager::launchOnLogin() const
     return m_settings.value("app/launchOnLogin", false).toBool();
 }
 
+namespace
+{
+QString autostartPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) +
+           QStringLiteral("/autostart/synclens.desktop");
+}
+
+// The command the autostart entry runs. Normally the running binary's full
+// path, since the session's PATH may not include where SyncLens lives (e.g.
+// ~/.local/bin for a per-user install). Under Nix that path names one
+// version's store folder, and the unwrapped binary behind Nix's wrapper at
+// that, so after an update login kept starting the old version: use the
+// synclens on PATH (a profile's bin folder), which follows updates.
+QString autostartExec()
+{
+    const QString self = QCoreApplication::applicationFilePath();
+    const QLatin1String store("/nix/store/");
+    if (!self.startsWith(store))
+        return self;
+    const QString onPath = QStandardPaths::findExecutable(QStringLiteral("synclens"));
+    return onPath.isEmpty() || onPath.startsWith(store) ? QStringLiteral("synclens") : onPath;
+}
+
+void writeAutostartEntry()
+{
+    const QString path = autostartPath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text))
+        return;
+    QTextStream out(&f);
+    out << "[Desktop Entry]\n"
+        << "Name=SyncLens\n"
+        << "Comment=Unofficial Qt wrapper for the Resilio Sync WebUI\n"
+        << "Exec=" << autostartExec() << "\n"
+        << "Icon=synclens\n"
+        << "Type=Application\n"
+        << "Categories=Network;FileTransfer;\n"
+        << "StartupNotify=false\n"
+        << "X-GNOME-Autostart-enabled=true\n";
+}
+} // namespace
+
 void SettingsManager::setLaunchOnLogin(bool value)
 {
     m_settings.setValue("app/launchOnLogin", value);
 
     // Write or remove the XDG autostart entry so the desktop environment
     // actually starts SyncLens on login, regardless of the session type.
-    const QString autostartDir =
-        QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + QStringLiteral("/autostart");
-    const QString desktopPath = autostartDir + QStringLiteral("/synclens.desktop");
-
     if (value)
-    {
-        QDir().mkpath(autostartDir);
-        QFile f(desktopPath);
-        if (f.open(QIODevice::WriteOnly | QIODevice::Text))
-        {
-            QTextStream out(&f);
-            out << "[Desktop Entry]\n"
-                << "Name=SyncLens\n"
-                << "Comment=Unofficial Qt wrapper for the Resilio Sync WebUI\n"
-                // Full path: the session's PATH may not include where
-                // SyncLens lives (e.g. ~/.local/bin for a per-user install).
-                << "Exec=" << QCoreApplication::applicationFilePath() << "\n"
-                << "Icon=synclens\n"
-                << "Type=Application\n"
-                << "Categories=Network;FileTransfer;\n"
-                << "StartupNotify=false\n"
-                << "X-GNOME-Autostart-enabled=true\n";
-        }
-    }
+        writeAutostartEntry();
     else
-    {
-        QFile::remove(desktopPath);
-    }
+        QFile::remove(autostartPath());
+}
+
+void SettingsManager::refreshAutostartEntry()
+{
+    // Only an entry SyncLens wrote and still has: one the user removed
+    // (from the desktop's own autostart settings, say) stays removed.
+    QFile f(autostartPath());
+    if (!launchOnLogin() || !f.open(QIODevice::ReadOnly | QIODevice::Text))
+        return;
+    const QByteArray want = "Exec=" + autostartExec().toUtf8();
+    const QList<QByteArray> lines = f.readAll().split('\n');
+    f.close();
+    if (!lines.contains(want))
+        writeAutostartEntry();
 }
 
 bool SettingsManager::notificationsEnabled() const

@@ -233,7 +233,7 @@ Open **Menu > Settings** to configure:
 - **Name**: label shown in the window title and tray tooltip for this instance
 - **WebUI URL**: change if Resilio is bound to a non-default address or port
 - **Start minimized to tray**: launch without showing the main window
-- **Launch on login**: writes `~/.config/autostart/synclens.desktop` so your desktop environment starts SyncLens automatically; uncheck to remove it
+- **Launch on login**: writes `~/.config/autostart/synclens.desktop` so your desktop environment starts SyncLens automatically; uncheck to remove it. Installed with Nix, the entry runs the `synclens` on your `PATH`, so it keeps working after an update; SyncLens repairs an entry an older version wrote the next time it starts
 - **Desktop notifications**: toggle wrapper notifications on or off
 - **WebUI theme**: recolour the WebUI (see [Themes](#themes))
 - **Check for updates daily**: ask GitHub once a day whether a newer release exists, and notify once per new version. **Help > Check for Updates** checks on demand
