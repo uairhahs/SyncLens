@@ -141,7 +141,7 @@ cmake --build build
 sudo cmake --install build
 ```
 
-This installs the `synclens` and `synclensctl` binaries, desktop entry, app icon and systemd user service. Omit `-DCMAKE_INSTALL_PREFIX=/usr` to install under `/usr/local` instead. Files installed this way are not tracked by your package manager.
+This installs the `synclens` and `synclensctl` binaries, desktop entry, app icon, systemd user service, file manager actions and the `.rsls` placeholder file type. Omit `-DCMAKE_INSTALL_PREFIX=/usr` to install under `/usr/local` instead. Files installed this way are not tracked by your package manager, so refresh the file type cache yourself: `sudo update-mime-database /usr/share/mime` (or `/usr/local/share/mime`).
 
 - **Update:** `git pull`, then run the `cmake --build` and `sudo cmake --install` lines again.
 - **Uninstall:** `sudo xargs rm < build/install_manifest.txt`.
@@ -276,6 +276,7 @@ On files and folders inside a selective sync folder, as in Resilio's own file br
 
 - **Sync to This Device** downloads it.
 - **Remove from This Device** removes the local copy; other devices keep theirs.
+- Double-click a `.rsls` placeholder to sync it to this device, as in Resilio's Windows and macOS apps.
 - **Remove from All Devices…** deletes it on every device that syncs the folder. SyncLens asks first, and refuses it unless you have read & write or owner access to the folder.
 
 The same actions are available as `synclens --share PATH`, `--show`, `--add`, `--sync`, `--remove-local` and `--remove-all`, which start SyncLens if needed or pass the request to the copy that is running.

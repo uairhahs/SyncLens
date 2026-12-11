@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Sync to This Device
+GenericName=Resilio Sync placeholder
+Comment=Download this item with Resilio Sync
+Icon=synclens
+Exec=synclens --sync %f
+MimeType=application/x-resilio-placeholder;
+NoDisplay=true
+Terminal=false

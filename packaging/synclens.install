@@ -1,6 +1,7 @@
 # pacman install hooks for synclens.
-# Icon and desktop caches are refreshed by pacman's own hooks
-# (gtk-update-icon-cache, desktop-file-utils), so nothing to do for them here.
+# Icon, desktop and MIME caches are refreshed by pacman's own hooks
+# (gtk-update-icon-cache, desktop-file-utils, shared-mime-info), so nothing
+# to do for them here.
 
 post_install() {
     cat <<'EOF'

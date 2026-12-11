@@ -120,6 +120,10 @@ install(FILES resources/synclens.desktop DESTINATION share/applications)
 # File manager actions: share, show and add a folder from Dolphin and Nemo.
 install(FILES resources/fm/synclens-servicemenu.desktop
     DESTINATION share/kio/servicemenus RENAME synclens.desktop)
+# Double-clicking a .rsls placeholder syncs the item to this device.
+install(FILES resources/fm/synclens-mime.xml
+    DESTINATION share/mime/packages RENAME synclens.xml)
+install(FILES resources/fm/synclens-placeholder.desktop DESTINATION share/applications)
 install(FILES
     resources/fm/synclens-share.nemo_action
     resources/fm/synclens-show.nemo_action
