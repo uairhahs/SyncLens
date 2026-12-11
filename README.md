@@ -257,7 +257,7 @@ Saved passwords are stored per instance URL and removed when you remove the inst
 When an instance's Resilio Sync runs on this computer, SyncLens connects the WebUI to your file manager, as Resilio's desktop apps do on Windows and macOS:
 
 - Click a folder's name, or double-click its row, to open the folder.
-- The folder menu gains **Open in file manager** and Resilio's **Open archive...**, and for selective sync folders **Choose files to sync…**, which opens Resilio's file browser (Linux has no placeholder files, so that is where you pick what to download).
+- The folder menu gains **Open in file manager** and Resilio's **Open archive...**, and for selective sync folders **Choose files to sync…**, which opens Resilio's file browser.
 - File names in the modified, locked and conflict lists show the file selected in its folder. SyncLens never opens or runs the file itself.
 - The folder and file pickers (adding a folder, storage paths, the license file) gain a **Browse...** button for the system file dialog, next to Resilio's own browser.
 
@@ -272,7 +272,7 @@ From the file manager, right-click a folder:
 - **Show in SyncLens** brings SyncLens forward with that folder highlighted.
 - **Add to Resilio Sync…** opens Resilio's Add Folder dialog with the path filled in; Resilio asks before anything is synced.
 
-On files and folders inside a selective sync folder, as in Resilio's own file browser:
+On files and folders inside a selective sync folder, as in Resilio's own file browser. Items not on this device appear as placeholder files ending in `.rsls`; the actions work on those too.
 
 - **Sync to This Device** downloads it.
 - **Remove from This Device** removes the local copy; other devices keep theirs.

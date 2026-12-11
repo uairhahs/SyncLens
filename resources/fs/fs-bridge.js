@@ -145,8 +145,8 @@
 
   // ---- Entry points browser mode leaves out --------------------------------
   // Selective sync folders whose files are chosen in Resilio's file browser
-  // (browser mode opens it on click). Linux has no placeholder files, so
-  // that browser is the only place to pick what to download.
+  // (browser mode opens it on click). On Linux, items not downloaded are
+  // NAME.rsls placeholder files; the browser shows them all in one place.
   function webOpensSelectiveSync(model) {
     return (
       inCollection(app.folders, model) &&
@@ -425,7 +425,9 @@
   // setfilemode call Resilio's selective sync file browser makes.
   function setFileMode(action, folder, path) {
     var root = folder.get("path").replace(/\/+$/, "");
-    var relative = path.slice(root.length + 1);
+    // An item not on this device is a placeholder, NAME.rsls (for folders
+    // too); Resilio's file list and setfilemode use NAME.
+    var relative = path.slice(root.length + 1).replace(/\.rsls$/, "");
     var fail = function (message) {
       window.btalert({ title: folder.get("name"), message: message });
     };
