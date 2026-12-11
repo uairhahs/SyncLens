@@ -20,7 +20,8 @@
 //   add menu: #add-folder-btn-group .folder-type[data-choice="0"]
 //   selective sync: window.requestAction("action=setfilemode&..."), the call
 //     Resilio's own file browser makes; folder get("folderid"),
-//     get("ismanaged"), get("access"), get("secrettype"); and the browser-mode
+//     get("ismanaged"), get("access"), get("secrettype"); getfileslist items
+//     (name, type, selectedfordownload, progress); and the browser-mode
 //     row method openTransferLocation(), which opens that file browser
 //   file links in warning dialogs: .modal a[data-path]
 //   folder menu: #folder-context, Resilio's own .openarchive-trigger handler
@@ -38,6 +39,7 @@
   var pending = {}; // choosePaths request id -> callback
   var nextRequest = 1;
   var SYNCLEVEL_SELECTIVE = 1; // SYNC_SYNCLEVEL_CONNECTED in the WebUI
+  var FT_FOLDER = 2; // SyncConstants.FT_FOLDER: a folder in getfileslist
 
   // ---- Find the WebUI view (and so its model) behind a DOM element --------
   function patchBackbone(bb) {
@@ -448,25 +450,89 @@
           " does not allow removing files from other devices.",
       );
     }
+    var query =
+      "action=setfilemode&" +
+      $.param({
+        folderid: folder.get("folderid"),
+        path: relative,
+        selected: action === "sync",
+        removefromall: action === "remove-all",
+      });
+    // Warnings reach SyncLens's log (journalctl --user), unlike console.log.
+    var log = function (outcome) {
+      console.warn(
+        "SyncLens: " +
+          action +
+          " " +
+          relative +
+          " in " +
+          folder.get("name") +
+          ": " +
+          outcome,
+      );
+    };
+    var send = function () {
+      window.requestAction(query).then(onReply, onError);
+    };
+    var onReply = function (reply) {
+      // Replies are {status, value}; anything but 200 is a refusal.
+      log(JSON.stringify(reply));
+      if (!reply || reply.status !== 200) {
+        var value = (reply && reply.value) || {};
+        var detail = value.message || value.error || (reply && reply.status);
+        fail(
+          "Resilio Sync could not do this" +
+            (detail ? " (" + detail + ")." : "."),
+        );
+      }
+    };
+    var onError = function (xhr) {
+      log("request failed: " + (xhr && xhr.status));
+      fail("Resilio Sync could not do this.");
+    };
+
+    // Resilio accepts setfilemode for a path it does not track (one in the
+    // folder's IgnoreList, say) and does nothing. Its file browser only
+    // offers these actions on items in its file list, and "Remove from this
+    // device" only on ones that are here (selectiveSyncShowRemoveFromThis-
+    // Option): check the same, with the getfileslist call the browser makes.
+    var slash = relative.lastIndexOf("/");
+    var parent = slash < 0 ? "" : relative.slice(0, slash);
+    var name = relative.slice(slash + 1);
     window
       .requestAction(
-        "action=setfilemode&" +
-          $.param({
-            folderid: folder.get("folderid"),
-            path: relative,
-            selected: action === "sync",
-            removefromall: action === "remove-all",
-          }),
+        "action=getfileslist&" +
+          $.param({ folderid: folder.get("folderid"), path: parent }),
       )
-      .then(
-        function (reply) {
-          if (reply && reply.error)
-            fail("Resilio Sync could not do this (error " + reply.error + ").");
-        },
-        function () {
-          fail("Resilio Sync could not do this.");
-        },
-      );
+      .then(function (reply) {
+        var files = (reply && reply.value && reply.value.files) || [];
+        var item = null;
+        for (var i = 0; i < files.length; i++)
+          if (files[i].name === name) item = files[i];
+        if (!item) {
+          log("not in Resilio's file list");
+          return fail(
+            "Resilio Sync does not sync \u201c" +
+              name +
+              "\u201d. It may be in the folder's IgnoreList.",
+          );
+        }
+        var here =
+          item.selectedfordownload &&
+          (item.type === FT_FOLDER || parseFloat(item.progress) === 1);
+        if (action === "remove-local" && !here) {
+          log("not on this device");
+          return fail(
+            "\u201c" +
+              name +
+              "\u201d is not on this device" +
+              (item.selectedfordownload
+                ? " yet: it is still downloading."
+                : "."),
+          );
+        }
+        send();
+      }, onError);
   }
 
   function handleRequest(action, path, id) {
