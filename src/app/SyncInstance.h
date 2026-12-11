@@ -34,6 +34,8 @@ public:
   void refreshStatus();
   void reconnect();
   void setThemeScript(const QString &source);
+  // A file manager action for PATH; see WebViewHost::runFileRequest.
+  void runFileRequest(const QString &action, const QString &path);
 
 signals:
   void healthStateChanged(const QString &id, HealthState state);

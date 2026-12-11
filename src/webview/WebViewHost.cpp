@@ -1,5 +1,7 @@
 #include "WebViewHost.h"
 #include "settings/CredentialStore.h"
+#include "fs/FileBridge.h"
+#include "fs/LocalResilio.h"
 
 #include <QWebEngineView>
 #include <QWebEnginePage>
@@ -19,6 +21,94 @@
 #include <QUrl>
 #include <QFrame>
 #include <QCheckBox>
+#include <QDesktopServices>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QTimer>
+#include <QWebChannel>
+
+namespace
+{
+
+bool sameOrigin(const QUrl &a, const QUrl &b)
+{
+    return a.scheme() == b.scheme() &&
+           a.host().compare(b.host(), Qt::CaseInsensitive) == 0 &&
+           a.port(-1) == b.port(-1);
+}
+
+// Hands a link to the desktop: http(s) to the browser, mailto to the mail
+// client. Anything else (file:, javascript:, custom schemes) is dropped.
+bool openExternally(const QUrl &url)
+{
+    const QString scheme = url.scheme();
+    if (scheme != QLatin1String("http") && scheme != QLatin1String("https") &&
+        scheme != QLatin1String("mailto"))
+        return false;
+    QDesktopServices::openUrl(url);
+    return true;
+}
+
+// The page a window.open() or target=_blank link gets. It is never shown:
+// its first real navigation goes to the desktop, then it is deleted.
+class ExternalLinkPage : public QWebEnginePage
+{
+public:
+    using QWebEnginePage::QWebEnginePage;
+
+protected:
+    bool acceptNavigationRequest(const QUrl &url, NavigationType, bool isMainFrame) override
+    {
+        if (!isMainFrame || url.isEmpty() || url.scheme() == QLatin1String("about"))
+            return true;
+        openExternally(url);
+        deleteLater();
+        return false;
+    }
+};
+
+// The WebUI's page. In its desktop mode the WebUI asks the host to open links
+// (btasync.openurl); in browser mode it uses window.open and plain links,
+// which a bare QWebEnginePage drops. Links that leave the instance, and new
+// windows, open on the desktop instead.
+class SyncLensPage : public QWebEnginePage
+{
+public:
+    SyncLensPage(QWebEngineProfile *profile, const QString *instanceUrl, QObject *parent)
+        : QWebEnginePage(profile, parent), m_instanceUrl(instanceUrl) {}
+
+protected:
+    bool acceptNavigationRequest(const QUrl &url, NavigationType type, bool isMainFrame) override
+    {
+        if (url.scheme() == QLatin1String("mailto"))
+        {
+            openExternally(url);
+            return false;
+        }
+        if (isMainFrame && type == NavigationTypeLinkClicked &&
+            !sameOrigin(url, QUrl(*m_instanceUrl)))
+        {
+            openExternally(url);
+            return false;
+        }
+        return QWebEnginePage::acceptNavigationRequest(url, type, isMainFrame);
+    }
+
+    QWebEnginePage *createWindow(WebWindowType) override
+    {
+        auto *popup = new ExternalLinkPage(profile(), this);
+        // A popup that never navigates (one Chromium blocked, say) is not
+        // kept until the page closes.
+        QTimer::singleShot(60000, popup, &QObject::deleteLater);
+        return popup;
+    }
+
+private:
+    const QString *m_instanceUrl; // WebViewHost::m_currentUrl, which outlives the page
+};
+
+} // namespace
 
 WebViewHost::WebViewHost(const QString &profileId, QWidget *parent)
     : QWidget(parent)
@@ -64,7 +154,30 @@ WebViewHost::WebViewHost(const QString &profileId, QWidget *parent)
     m_profile->setPersistentCookiesPolicy(
         QWebEngineProfile::ForcePersistentCookies);
 
+    // Created after the profile, so it is deleted after every page.
+    m_fileBridge = new FileBridge([this]()
+                                  { return fileIntegrationAllowed(); },
+                                  this, this);
+
     createPage();
+
+    m_fileRequestTimer = new QTimer(this);
+    m_fileRequestTimer->setInterval(500);
+    connect(m_fileRequestTimer, &QTimer::timeout, this, [this]()
+            {
+        if (++m_fileRequestTries > 120)
+        {
+            m_fileRequestTimer->stop();
+            qWarning("SyncLens: gave up on a file manager request: the WebUI did not start, "
+                     "or Resilio Sync is not running on this computer");
+            return;
+        }
+        m_page->runJavaScript(m_fileRequestScript, QWebEngineScript::MainWorld,
+                              [this](const QVariant &done)
+                              {
+                                  if (done.toBool())
+                                      m_fileRequestTimer->stop();
+                              }); });
 
     auto *rootLayout = new QVBoxLayout(this);
     rootLayout->setContentsMargins(0, 0, 0, 0);
@@ -76,8 +189,15 @@ void WebViewHost::createPage()
     // Page is parented to the profile; the view uses setPage() and does NOT
     // take ownership.  When profile is eventually destroyed it deletes the page.
     // A new page gets a new renderer process, which is what reconnect() needs.
-    m_page = new QWebEnginePage(m_profile, m_profile);
+    m_page = new SyncLensPage(m_profile, &m_currentUrl, m_profile);
     m_webView->setPage(m_page);
+
+    // Each page has its own channel, deleted with it. It is attached to the
+    // page only while file integration is on.
+    m_channel = new QWebChannel(m_page);
+    m_channel->registerObject(QStringLiteral("synclensFs"), m_fileBridge);
+    if (m_fileIntegration)
+        m_page->setWebChannel(m_channel, QWebEngineScript::MainWorld);
 
     connect(m_page, &QWebEnginePage::authenticationRequired,
             this, &WebViewHost::onAuthRequired);
@@ -87,12 +207,14 @@ void WebViewHost::createPage()
     connect(m_page, &QWebEnginePage::loadStarted, this, [this]()
             {
         m_triedStored = false;
-        m_authCancelled = false; });
+        m_authCancelled = false;
+        updateFileIntegration(); });
 }
 
 void WebViewHost::reconnect()
 {
     QWebEnginePage *old = m_page;
+    updateFileIntegration();
     createPage();
     // Detached from the view by setPage(); delete once Qt is done with it.
     old->deleteLater();
@@ -136,12 +258,89 @@ void WebViewHost::loadUrl(const QString &url)
     m_triedStored = false;
     m_authCancelled = false;
     m_currentUrl = url;
+    updateFileIntegration();
     m_webView->setUrl(QUrl(url));
 }
 
 void WebViewHost::setUrl(const QString &url)
 {
     m_currentUrl = url;
+}
+
+void WebViewHost::runFileRequest(const QString &action, const QString &path)
+{
+    // The id lets the page ignore a repeat of a request it already ran.
+    const QJsonArray args{action, path, ++m_fileRequestId};
+    m_fileRequestScript =
+        QStringLiteral("window.__synclensRequest ? window.__synclensRequest.apply(null, %1) : false")
+            .arg(QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact)));
+    m_fileRequestTries = 0;
+    m_fileRequestTimer->start();
+}
+
+QString WebViewHost::fileIntegrationScript()
+{
+    // qwebchannel.js ships inside Qt WebChannel. Both scripts share one
+    // function scope, so QWebChannel does not become a page global.
+    static const QString source = []() -> QString
+    {
+        QFile channel(QStringLiteral(":/qtwebchannel/qwebchannel.js"));
+        QFile bridge(QStringLiteral(":/fs/fs-bridge.js"));
+        if (!channel.open(QIODevice::ReadOnly) || !bridge.open(QIODevice::ReadOnly))
+        {
+            qWarning("SyncLens: file manager integration unavailable: "
+                     "qwebchannel.js or fs-bridge.js not found");
+            return {};
+        }
+        return QStringLiteral("(function () {\n%1\n%2\n})();")
+            .arg(QString::fromUtf8(channel.readAll()), QString::fromUtf8(bridge.readAll()));
+    }();
+    return source;
+}
+
+bool WebViewHost::fileIntegrationAllowed() const
+{
+    return m_fileIntegration && sameOrigin(m_page->url(), QUrl(m_currentUrl)) &&
+           LocalResilio::isServedLocally(QUrl(m_currentUrl));
+}
+
+void WebViewHost::updateFileIntegration()
+{
+    QString reason;
+    const bool local = !m_currentUrl.isEmpty() &&
+                       !fileIntegrationScript().isEmpty() &&
+                       LocalResilio::isServedLocally(QUrl(m_currentUrl), &reason);
+    if (local == m_fileIntegration && m_fileIntegrationChecked)
+        return;
+    m_fileIntegrationChecked = true;
+    m_fileIntegration = local;
+
+    static const QString kName = QStringLiteral("synclens-fs");
+    QWebEngineScriptCollection *scripts = m_profile->scripts();
+    const QList<QWebEngineScript> old = scripts->find(kName);
+    for (const QWebEngineScript &s : old)
+        scripts->remove(s);
+
+    if (local)
+    {
+        // Main world: it needs the WebUI's own objects (app.folders and the
+        // views), unlike the theme script.
+        QWebEngineScript script;
+        script.setName(kName);
+        script.setSourceCode(fileIntegrationScript());
+        script.setInjectionPoint(QWebEngineScript::DocumentCreation);
+        script.setWorldId(QWebEngineScript::MainWorld);
+        script.setRunsOnSubFrames(false);
+        scripts->insert(script);
+        m_page->setWebChannel(m_channel, QWebEngineScript::MainWorld);
+        qInfo("SyncLens: file manager integration on for %s", qPrintable(m_currentUrl));
+    }
+    else
+    {
+        m_page->setWebChannel(nullptr);
+        qInfo("SyncLens: file manager integration off for %s: %s",
+              qPrintable(m_currentUrl), qPrintable(reason));
+    }
 }
 
 void WebViewHost::showOfflinePage(const QString &message)

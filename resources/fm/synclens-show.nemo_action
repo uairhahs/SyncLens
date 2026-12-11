@@ -1,0 +1,8 @@
+# Nemo (Cinnamon) action. Installed to share/nemo/actions/.
+[Nemo Action]
+Name=Show in SyncLens
+Comment=Show this folder in SyncLens
+Exec=synclens --show %F
+Icon-Name=synclens
+Selection=s
+Extensions=dir;

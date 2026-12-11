@@ -20,19 +20,28 @@ public:
     ~SingleInstance() override;
 
     // True if this process is the first copy and now holds the lock. False if
-    // another copy is running; it has then been asked to show its window.
+    // another copy is running; it has then been asked to show its window, and
+    // to carry out the file request given to setFileRequest, if any.
     bool claim();
+
+    // A file manager action this launch was started for (--share, --show,
+    // --add); sent to a running copy by claim().
+    void setFileRequest(const QString &action, const QString &path);
 
 signals:
     // A later launch asked for the window. Carries that launch's Wayland
     // activation token, if it had one, so the window may take focus.
     void activationRequested(const QString &activationToken);
+    // A later launch was started for a file manager action.
+    void fileRequested(const QString &action, const QString &path);
 
 private:
     void listen();
     void notifyRunningCopy() const;
 
     QString m_socketPath;
+    QString m_requestAction;
+    QString m_requestPath;
     std::unique_ptr<QLockFile> m_lock;
     QLocalServer *m_server = nullptr;
 };

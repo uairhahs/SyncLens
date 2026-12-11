@@ -1,0 +1,8 @@
+# Nemo (Cinnamon) action. Installed to share/nemo/actions/.
+[Nemo Action]
+Name=Sync to This Device
+Comment=Download this from Resilio Sync (selective sync)
+Exec=synclens --sync %F
+Icon-Name=folder-download
+Selection=s
+Extensions=any;

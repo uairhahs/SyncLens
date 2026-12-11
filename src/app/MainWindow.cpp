@@ -94,6 +94,11 @@ void MainWindow::setThemeScript(const QString &source)
     m_webViewHost->setThemeScript(source);
 }
 
+void MainWindow::runFileRequest(const QString &action, const QString &path)
+{
+    m_webViewHost->runFileRequest(action, path);
+}
+
 void MainWindow::reconnect()
 {
     m_webViewLoaded = true;

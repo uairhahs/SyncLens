@@ -8,6 +8,7 @@
 #
 #   bin/synclens, bin/synclensctl
 #   share/applications/synclens.desktop
+#   share/kio/servicemenus/synclens.desktop, share/nemo/actions/*.nemo_action
 #   share/icons/hicolor/scalable/{apps,status}/synclens*.svg
 #   share/systemd/user/synclens.service   ($XDG_DATA_HOME/systemd/user)
 #   share/licenses/synclens/LICENSE

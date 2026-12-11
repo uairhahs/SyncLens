@@ -12,7 +12,9 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS
     Gui
     Widgets
     WebEngineWidgets
+    WebChannel
     Network
+    DBus
     Svg
 )
 
@@ -36,6 +38,11 @@ qt_add_executable(synclens
 
     src/webview/WebViewHost.h
     src/webview/WebViewHost.cpp
+
+    src/fs/FileBridge.h
+    src/fs/FileBridge.cpp
+    src/fs/LocalResilio.h
+    src/fs/LocalResilio.cpp
 
     src/health/HealthMonitor.h
     src/health/HealthMonitor.cpp
@@ -66,7 +73,9 @@ target_link_libraries(synclens PRIVATE
     Qt6::Gui
     Qt6::Widgets
     Qt6::WebEngineWidgets
+    Qt6::WebChannel
     Qt6::Network
+    Qt6::DBus
     Qt6::Svg
 )
 
@@ -108,6 +117,17 @@ target_compile_definitions(synclens PRIVATE SYNCLENS_VERSION="${PROJECT_VERSION}
 
 install(TARGETS synclens synclensctl DESTINATION bin)
 install(FILES resources/synclens.desktop DESTINATION share/applications)
+# File manager actions: share, show and add a folder from Dolphin and Nemo.
+install(FILES resources/fm/synclens-servicemenu.desktop
+    DESTINATION share/kio/servicemenus RENAME synclens.desktop)
+install(FILES
+    resources/fm/synclens-share.nemo_action
+    resources/fm/synclens-show.nemo_action
+    resources/fm/synclens-add.nemo_action
+    resources/fm/synclens-sync.nemo_action
+    resources/fm/synclens-remove-local.nemo_action
+    resources/fm/synclens-remove-all.nemo_action
+    DESTINATION share/nemo/actions)
 install(FILES resources/icons/synclens.svg DESTINATION share/icons/hicolor/scalable/apps)
 # Tray icons use KDE's current-color-scheme stylesheet so the panel recolours them.
 install(FILES

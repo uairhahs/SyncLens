@@ -8,11 +8,14 @@
 #include "settings/SettingsManager.h"
 #include "settings/CredentialStore.h"
 #include "tray/TrayController.h"
+#include "fs/LocalResilio.h"
 #include "ui/InstanceManagerDialog.h"
 
 #include <algorithm>
 
+#include <QCommandLineParser>
 #include <QDateTime>
+#include <QFileInfo>
 #include <QDesktopServices>
 #include <QIcon>
 #include <QMap>
@@ -100,7 +103,43 @@ Application::~Application()
 
 int Application::run()
 {
-    // Another copy is already running: it has been asked to show its window.
+    // File manager actions (resources/fm) start SyncLens with one of these.
+    // parse(), not process(): Chromium switches also arrive on the command
+    // line and must not be refused as unknown options.
+    QCommandLineParser parser;
+    parser.setApplicationDescription(tr("Desktop app for the Resilio Sync WebUI."));
+    const QCommandLineOption help = parser.addHelpOption();
+    const QCommandLineOption version = parser.addVersionOption();
+    const QList<QCommandLineOption> fileActions = {
+        {QStringLiteral("share"), tr("Open Resilio's share dialog for the synced folder holding <path>."), tr("path")},
+        {QStringLiteral("show"), tr("Show the synced folder holding <path>."), tr("path")},
+        {QStringLiteral("add"), tr("Start adding <path> to Resilio Sync."), tr("path")},
+        // In a selective sync folder, as in Resilio's own file browser:
+        {QStringLiteral("sync"), tr("Sync <path> to this device."), tr("path")},
+        {QStringLiteral("remove-local"), tr("Remove <path> from this device; other devices keep it."), tr("path")},
+        {QStringLiteral("remove-all"), tr("Remove <path> from all devices (asks first)."), tr("path")},
+    };
+    parser.addOptions(fileActions);
+    parser.parse(arguments());
+    if (parser.isSet(help))
+        parser.showHelp();
+    if (parser.isSet(version))
+        parser.showVersion();
+    QString requestAction, requestPath;
+    for (const QCommandLineOption &opt : fileActions)
+    {
+        if (parser.isSet(opt))
+        {
+            requestAction = opt.names().constFirst();
+            // Absolute here: a running copy has another working directory.
+            requestPath = QFileInfo(parser.value(opt)).absoluteFilePath();
+            break;
+        }
+    }
+    m_single->setFileRequest(requestAction, requestPath);
+
+    // Another copy is already running: it has been asked to show its window,
+    // and to carry out the file request, if any.
     if (!m_single->claim())
         return 0;
     new QuitOnSignal(this);
@@ -111,6 +150,8 @@ int Application::run()
         if (!token.isEmpty())
             qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());
         switchTo(m_settings->defaultInstanceId()); });
+    connect(m_single, &SingleInstance::fileRequested,
+            this, &Application::handleFileRequest);
 
     createInstances();
     syncTrayInstances();
@@ -118,7 +159,9 @@ int Application::run()
     applyTheme(true);
     for (SyncInstance *inst : std::as_const(m_instances))
         inst->start();
-    if (!m_settings->startMinimized())
+    if (!requestAction.isEmpty())
+        handleFileRequest(requestAction, requestPath);
+    else if (!m_settings->startMinimized())
         switchTo(m_settings->defaultInstanceId());
     scheduleUpdateCheck();
     return exec();
@@ -146,6 +189,60 @@ SyncInstance *Application::instanceById(const QString &id) const
             return inst;
     }
     return nullptr;
+}
+
+void Application::handleFileRequest(const QString &action, const QString &path)
+{
+    // Resilio adds folders; the file manager menu also offers this on files.
+    if (action == QLatin1String("add") && !QFileInfo(path).isDir())
+    {
+        auto *box = new QMessageBox(QMessageBox::Information, tr("Add to Resilio Sync"),
+                                    tr("Resilio Sync adds folders. Choose the folder that holds %1 instead.")
+                                        .arg(QFileInfo(path).fileName()));
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->open();
+        return;
+    }
+
+    // Resilio's own file browser does this without asking; from a file
+    // manager menu it is too easy to pick by mistake.
+    if (action == QLatin1String("remove-all"))
+    {
+        QMessageBox ask(QMessageBox::Warning, tr("Remove from All Devices"),
+                        tr("Remove \u201c%1\u201d from all devices?").arg(QFileInfo(path).fileName()),
+                        QMessageBox::Cancel);
+        ask.setInformativeText(tr("Resilio Sync will delete %1 on every device that syncs this folder.")
+                                   .arg(path));
+        QPushButton *remove = ask.addButton(tr("Remove from All Devices"), QMessageBox::DestructiveRole);
+        ask.setDefaultButton(QMessageBox::Cancel);
+        ask.exec();
+        if (ask.clickedButton() != remove)
+            return;
+    }
+
+    // A path from the file manager means something only to a Resilio Sync on
+    // this computer. Prefer the default instance when more than one is.
+    QList<SyncInstance *> order = m_instances;
+    std::stable_partition(order.begin(), order.end(), [this](SyncInstance *inst)
+                          { return inst->config().id == m_settings->defaultInstanceId(); });
+    for (SyncInstance *inst : std::as_const(order))
+    {
+        if (LocalResilio::isServedLocally(QUrl(inst->config().url)))
+        {
+            switchTo(inst->config().id);
+            inst->runFileRequest(action, path);
+            return;
+        }
+    }
+
+    switchTo(m_settings->defaultInstanceId());
+    auto *box = new QMessageBox(QMessageBox::Information, tr("SyncLens"),
+                                tr("No Resilio Sync running on this computer is set up in SyncLens, "
+                                   "so SyncLens cannot open %1.\n\n"
+                                   "Start Resilio Sync, or add it under Menu > Manage Instances.")
+                                    .arg(path));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->open();
 }
 
 void Application::switchTo(const QString &id)

@@ -33,6 +33,7 @@ SyncLens wraps the Resilio Sync WebUI without replacing or reimplementing anythi
 ## Features
 
 - **Embedded WebUI**: the full Resilio Sync interface in a native window, no browser tab needed
+- **File manager integration**: for a Resilio Sync running on this computer, open folders, archives and files in your file manager, choose folders with the system file dialog, and share, show or add folders from the file manager's right-click menu, as Resilio's own desktop apps do (see [File manager integration](#file-manager-integration))
 - **Multiple instances**: connect to several Resilio Sync servers, local or remote, each with its own isolated browser session (see [Multiple instances](#multiple-instances))
 - **One tray icon**: left-click opens the default instance; right-click lists every instance with a coloured status dot, plus Quit
 - **Health monitor**: detects when Resilio is stopped or unreachable and shows a clear offline page
@@ -126,7 +127,7 @@ The `nix` command needs the `nix-command` and `flakes` experimental features ena
 Install the build dependencies. On Debian 13 or Ubuntu 25.10 or later:
 
 ```bash
-sudo apt install cmake ninja-build pkg-config qt6-base-dev qt6-webengine-dev qt6-svg-dev libgl-dev libsecret-1-dev
+sudo apt install cmake ninja-build pkg-config qt6-base-dev qt6-webengine-dev qt6-webchannel-dev qt6-svg-dev libgl-dev libsecret-1-dev
 ```
 
 Then build and install:
@@ -248,6 +249,42 @@ Open **Menu > Settings** to configure:
 - The icon shows the worst state across all instances, and the tooltip lists each one.
 
 Saved passwords are stored per instance URL and removed when you remove the instance.
+
+---
+
+## File manager integration
+
+When an instance's Resilio Sync runs on this computer, SyncLens connects the WebUI to your file manager, as Resilio's desktop apps do on Windows and macOS:
+
+- Click a folder's name, or double-click its row, to open the folder.
+- The folder menu gains **Open in file manager** and Resilio's **Open archive...**, and for selective sync folders **Choose files to sync…**, which opens Resilio's file browser (Linux has no placeholder files, so that is where you pick what to download).
+- File names in the modified, locked and conflict lists show the file selected in its folder. SyncLens never opens or runs the file itself.
+- The folder and file pickers (adding a folder, storage paths, the license file) gain a **Browse...** button for the system file dialog, next to Resilio's own browser.
+
+From the file manager, right-click a folder:
+
+| File manager    | Where                                    |
+| --------------- | ---------------------------------------- |
+| Dolphin (KDE)   | **Resilio Sync** submenu                 |
+| Nemo (Cinnamon) | the actions at the top level of the menu |
+
+- **Share…** opens Resilio's share dialog for the synced folder that holds it.
+- **Show in SyncLens** brings SyncLens forward with that folder highlighted.
+- **Add to Resilio Sync…** opens Resilio's Add Folder dialog with the path filled in; Resilio asks before anything is synced.
+
+On files and folders inside a selective sync folder, as in Resilio's own file browser:
+
+- **Sync to This Device** downloads it.
+- **Remove from This Device** removes the local copy; other devices keep theirs.
+- **Remove from All Devices…** deletes it on every device that syncs the folder. SyncLens asks first, and refuses it unless you have read & write or owner access to the folder.
+
+The same actions are available as `synclens --share PATH`, `--show`, `--add`, `--sync`, `--remove-local` and `--remove-all`, which start SyncLens if needed or pass the request to the copy that is running.
+
+Files are shown through the freedesktop `FileManager1` interface, which Dolphin, Nautilus, Nemo, Thunar and others provide. Without one, SyncLens opens the containing folder.
+
+These hooks are on only when the process listening on the instance's port is `rslsync` on this computer. A `localhost` URL is not enough: an SSH tunnel, a container's published port or any other forward also listens locally, but its folder paths are on another machine. SyncLens checks this whenever the page loads and again before every action, and records its decision in the journal (`journalctl --user -g "file manager integration"`). For remote instances nothing changes.
+
+Links that leave the WebUI, and `mailto:` links, open in your browser and mail client for every instance.
 
 ---
 

@@ -317,6 +317,17 @@ install_user() {
 	# them at the binary directly.
 	sed -i "s#^Exec=.*#Exec=${bin}#" "${DATA_HOME}/applications/synclens.desktop"
 	sed -i "s#^ExecStart=.*#ExecStart=${bin}#" "${DATA_HOME}/systemd/user/synclens.service"
+	# File manager actions too. KDE loads a service menu from the user's own
+	# folders only when it is executable.
+	local menu
+	for menu in "${DATA_HOME}"/kio/servicemenus/synclens*.desktop; do
+		[[ -f ${menu} ]] || continue
+		sed -i "s#^Exec=synclens #Exec=${bin} #" "${menu}"
+		chmod 755 "${menu}"
+	done
+	for f in "${DATA_HOME}"/nemo/actions/synclens-*.nemo_action; do
+		[[ -f ${f} ]] && sed -i "s#^Exec=synclens #Exec=${bin} #" "${f}"
+	done
 
 	# Remove files the previous version installed but this one does not.
 	if [[ -f ${FILES_LIST} ]]; then

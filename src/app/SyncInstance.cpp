@@ -64,6 +64,11 @@ void SyncInstance::setThemeScript(const QString &source)
   m_window->setThemeScript(source);
 }
 
+void SyncInstance::runFileRequest(const QString &action, const QString &path)
+{
+  m_window->runFileRequest(action, path);
+}
+
 void SyncInstance::reconnect()
 {
   m_window->reconnect();
