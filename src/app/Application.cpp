@@ -205,21 +205,31 @@ void Application::handleFileRequest(const QString &action, const QString &path)
     }
 
     // Resilio's own file browser does this without asking; from a file
-    // manager menu it is too easy to pick by mistake.
+    // manager menu it is too easy to pick by mistake. The dialog does not
+    // block (no exec()): this runs from the single-instance socket's handler,
+    // and a nested event loop there lets the socket be deleted under it.
     if (action == QLatin1String("remove-all"))
     {
-        QMessageBox ask(QMessageBox::Warning, tr("Remove from All Devices"),
-                        tr("Remove \u201c%1\u201d from all devices?").arg(QFileInfo(path).fileName()),
-                        QMessageBox::Cancel);
-        ask.setInformativeText(tr("Resilio Sync will delete %1 on every device that syncs this folder.")
-                                   .arg(path));
-        QPushButton *remove = ask.addButton(tr("Remove from All Devices"), QMessageBox::DestructiveRole);
-        ask.setDefaultButton(QMessageBox::Cancel);
-        ask.exec();
-        if (ask.clickedButton() != remove)
-            return;
+        auto *ask = new QMessageBox(QMessageBox::Warning, tr("Remove from All Devices"),
+                                    tr("Remove \u201c%1\u201d from all devices?").arg(QFileInfo(path).fileName()),
+                                    QMessageBox::Cancel);
+        ask->setAttribute(Qt::WA_DeleteOnClose);
+        ask->setInformativeText(tr("Resilio Sync will delete %1 on every device that syncs this folder.")
+                                    .arg(path));
+        QPushButton *remove = ask->addButton(tr("Remove from All Devices"), QMessageBox::DestructiveRole);
+        ask->setDefaultButton(QMessageBox::Cancel);
+        connect(ask, &QMessageBox::finished, this, [this, ask, remove, action, path]()
+                {
+            if (ask->clickedButton() == remove)
+                runOnLocalInstance(action, path); });
+        ask->open();
+        return;
     }
+    runOnLocalInstance(action, path);
+}
 
+void Application::runOnLocalInstance(const QString &action, const QString &path)
+{
     // A path from the file manager means something only to a Resilio Sync on
     // this computer. Prefer the default instance when more than one is.
     QList<SyncInstance *> order = m_instances;

@@ -73,22 +73,34 @@ void SingleInstance::listen()
             connect(client, &QLocalSocket::disconnected, client, &QObject::deleteLater);
             connect(client, &QLocalSocket::readyRead, this, [this, client]()
                     {
+                // Read every line first, and hand the requests on only after
+                // this handler returns: a receiver may run an event loop
+                // (a dialog), during which the client can disconnect and be
+                // deleted.
+                QList<QByteArray> lines;
                 while (client->canReadLine())
-                {
-                    const QByteArray line = client->readLine().trimmed();
-                    if (line.startsWith(kFile))
-                    {
-                        const QList<QByteArray> parts = line.mid(kFile.size()).split(' ');
-                        if (parts.size() == 2)
-                            emit fileRequested(QString::fromUtf8(parts[0]),
-                                               QUrl::fromPercentEncoding(parts[1]));
-                        continue;
-                    }
-                    if (!line.startsWith(kActivate))
-                        continue;
-                    emit activationRequested(QString::fromUtf8(line.mid(kActivate.size()).trimmed()));
-                } });
+                    lines.append(client->readLine().trimmed());
+                QMetaObject::invokeMethod(this, [this, lines]()
+                                          { handleLines(lines); }, Qt::QueuedConnection); });
         } });
+}
+
+void SingleInstance::handleLines(const QList<QByteArray> &lines)
+{
+    for (const QByteArray &line : lines)
+    {
+        if (line.startsWith(kFile))
+        {
+            const QList<QByteArray> parts = line.mid(kFile.size()).split(' ');
+            if (parts.size() == 2)
+                emit fileRequested(QString::fromUtf8(parts[0]),
+                                   QUrl::fromPercentEncoding(parts[1]));
+        }
+        else if (line.startsWith(kActivate))
+        {
+            emit activationRequested(QString::fromUtf8(line.mid(kActivate.size()).trimmed()));
+        }
+    }
 }
 
 void SingleInstance::notifyRunningCopy() const

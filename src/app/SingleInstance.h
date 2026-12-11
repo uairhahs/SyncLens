@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QObject>
+#include <QByteArray>
+#include <QList>
 #include <QString>
 
 #include <memory>
@@ -37,6 +39,7 @@ signals:
 
 private:
     void listen();
+    void handleLines(const QList<QByteArray> &lines);
     void notifyRunningCopy() const;
 
     QString m_socketPath;
