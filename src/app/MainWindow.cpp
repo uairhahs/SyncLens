@@ -27,6 +27,8 @@ MainWindow::MainWindow(SettingsManager *settings, const InstanceConfig &config,
 
     connect(m_webViewHost, &WebViewHost::reconnectRequested,
             this, &MainWindow::reconnectRequested);
+    connect(m_webViewHost, &WebViewHost::notificationRequested,
+            this, &MainWindow::notificationRequested);
 
     setupMenuBar();
     m_webViewHost->showOfflinePage(tr("Connecting to Resilio Sync..."));
@@ -92,6 +94,11 @@ void MainWindow::applyConfig(const InstanceConfig &cfg)
 void MainWindow::setThemeScript(const QString &source)
 {
     m_webViewHost->setThemeScript(source);
+}
+
+void MainWindow::runFileRequest(const QString &action, const QString &path)
+{
+    m_webViewHost->runFileRequest(action, path);
 }
 
 void MainWindow::reconnect()

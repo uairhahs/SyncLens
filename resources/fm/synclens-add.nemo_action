@@ -1,0 +1,8 @@
+# Nemo (Cinnamon) action. Installed to share/nemo/actions/.
+[Nemo Action]
+Name=Add to Resilio Sync…
+Comment=Start syncing this folder with Resilio Sync
+Exec=synclens --add %F
+Icon-Name=folder-sync
+Selection=s
+Extensions=dir;

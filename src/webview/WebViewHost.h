@@ -12,9 +12,12 @@ class QLabel;
 class QPushButton;
 class QAuthenticator;
 class QUrl;
+class QWebChannel;
+class QTimer;
 QT_END_NAMESPACE
 
 class CredentialStore;
+class FileBridge;
 
 class WebViewHost : public QWidget
 {
@@ -36,8 +39,14 @@ public:
     // the current page so changes apply without a reload.
     void setThemeScript(const QString &source);
 
+    // Runs a file manager action (share, show or add PATH) in the WebUI once
+    // it has started and file integration is on, retrying for up to a minute
+    // while the page loads.
+    void runFileRequest(const QString &action, const QString &path);
+
 signals:
     void reconnectRequested();
+    void notificationRequested(const QString &title, const QString &message);
 
 private:
     void onAuthRequired(const QUrl &requestUrl, QAuthenticator *authenticator);
@@ -47,10 +56,25 @@ private:
     void onRenderProcessTerminated(QWebEnginePage::RenderProcessTerminationStatus status, int exitCode);
     void createPage();
 
+    // File manager hooks (resources/fs/fs-bridge.js and FileBridge): on only
+    // while Resilio Sync on this machine serves the instance URL. Checked
+    // whenever a page starts loading, and again by FileBridge on each call.
+    void updateFileIntegration();
+    bool fileIntegrationAllowed() const;
+    static QString fileIntegrationScript();
+
     // Profile must outlive the page and view. It is declared first so it is
     // destroyed last (Qt child destruction is reverse-construction order).
     QWebEngineProfile *m_profile;
     QWebEnginePage *m_page;
+    QWebChannel *m_channel = nullptr; // the current page's; a child of it
+    FileBridge *m_fileBridge = nullptr;
+    bool m_fileIntegration = false;
+    bool m_fileIntegrationChecked = false; // logged once, then on each change
+    QTimer *m_fileRequestTimer = nullptr;
+    QString m_fileRequestScript;
+    int m_fileRequestTries = 0;
+    int m_fileRequestId = 0;
 
     QStackedWidget *m_stack;
     QWebEngineView *m_webView;

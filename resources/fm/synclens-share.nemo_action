@@ -1,0 +1,8 @@
+# Nemo (Cinnamon) action. Installed to share/nemo/actions/.
+[Nemo Action]
+Name=Share with Resilio Sync…
+Comment=Open Resilio's share dialog for this folder
+Exec=synclens --share %F
+Icon-Name=document-share
+Selection=s
+Extensions=dir;

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Resilio Sync placeholders: NAME.rsls stands for a file or folder in a
+     selective sync folder that is not on this device yet. Installed to
+     share/mime/packages/synclens.xml; synclens-placeholder.desktop opens
+     them, downloading the item as Resilio's Windows and macOS apps do. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-resilio-placeholder">
+    <comment>Resilio Sync placeholder</comment>
+    <generic-icon name="folder-download"/>
+    <glob pattern="*.rsls"/>
+  </mime-type>
+</mime-info>

@@ -7,6 +7,7 @@
         <file>icons/synclens-tray-stopped.svg</file>
         <file>icons/synclens-tray-error.svg</file>
         <file>theme/theme-engine.js</file>
+        <file>fs/fs-bridge.js</file>
         <file>themes/catppuccin-latte.json</file>
         <file>themes/catppuccin-frappe.json</file>
         <file>themes/catppuccin-macchiato.json</file>

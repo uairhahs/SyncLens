@@ -106,6 +106,10 @@ refresh_user_caches() {
 	if command -v update-desktop-database >/dev/null; then
 		update-desktop-database -q "${DATA_HOME}/applications" 2>/dev/null || true
 	fi
+	# The .rsls placeholder file type.
+	if command -v update-mime-database >/dev/null && [[ -d "${DATA_HOME}/mime/packages" ]]; then
+		update-mime-database "${DATA_HOME}/mime" 2>/dev/null || true
+	fi
 	if command -v gtk-update-icon-cache >/dev/null && [[ -f "${DATA_HOME}/icons/hicolor/index.theme" ]]; then
 		gtk-update-icon-cache -q "${DATA_HOME}/icons/hicolor" 2>/dev/null || true
 	fi
@@ -316,7 +320,21 @@ install_user() {
 	# Launchers and the user service run without the shell's PATH, so point
 	# them at the binary directly.
 	sed -i "s#^Exec=.*#Exec=${bin}#" "${DATA_HOME}/applications/synclens.desktop"
+	if [[ -f "${DATA_HOME}/applications/synclens-placeholder.desktop" ]]; then
+		sed -i "s#^Exec=synclens #Exec=${bin} #" "${DATA_HOME}/applications/synclens-placeholder.desktop"
+	fi
 	sed -i "s#^ExecStart=.*#ExecStart=${bin}#" "${DATA_HOME}/systemd/user/synclens.service"
+	# File manager actions too. KDE loads a service menu from the user's own
+	# folders only when it is executable.
+	local menu
+	for menu in "${DATA_HOME}"/kio/servicemenus/synclens*.desktop; do
+		[[ -f ${menu} ]] || continue
+		sed -i "s#^Exec=synclens #Exec=${bin} #" "${menu}"
+		chmod 755 "${menu}"
+	done
+	for f in "${DATA_HOME}"/nemo/actions/synclens-*.nemo_action; do
+		[[ -f ${f} ]] && sed -i "s#^Exec=synclens #Exec=${bin} #" "${f}"
+	done
 
 	# Remove files the previous version installed but this one does not.
 	if [[ -f ${FILES_LIST} ]]; then

@@ -26,6 +26,9 @@ SyncInstance::SyncInstance(InstanceConfig config,
           this, &SyncInstance::reconnect);
   connect(m_window, &MainWindow::checkForUpdatesRequested,
           this, &SyncInstance::checkForUpdatesRequested);
+  connect(m_window, &MainWindow::notificationRequested, this,
+          [this](const QString &title, const QString &message)
+          { emit notificationRequested(m_config.id, title, message); });
 }
 
 SyncInstance::~SyncInstance()
@@ -62,6 +65,11 @@ void SyncInstance::hideWindow()
 void SyncInstance::setThemeScript(const QString &source)
 {
   m_window->setThemeScript(source);
+}
+
+void SyncInstance::runFileRequest(const QString &action, const QString &path)
+{
+  m_window->runFileRequest(action, path);
 }
 
 void SyncInstance::reconnect()

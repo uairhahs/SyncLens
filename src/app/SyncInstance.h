@@ -34,6 +34,8 @@ public:
   void refreshStatus();
   void reconnect();
   void setThemeScript(const QString &source);
+  // A file manager action for PATH; see WebViewHost::runFileRequest.
+  void runFileRequest(const QString &action, const QString &path);
 
 signals:
   void healthStateChanged(const QString &id, HealthState state);
@@ -41,6 +43,7 @@ signals:
   void configChanged(const InstanceConfig &cfg);
   void manageInstancesRequested();
   void checkForUpdatesRequested(QWidget *parent);
+  void notificationRequested(const QString &id, const QString &title, const QString &message);
 
 private slots:
   void onHealthStateChanged(HealthState state);

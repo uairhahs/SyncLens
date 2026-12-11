@@ -13,6 +13,7 @@ url="https://github.com/uairhahs/SyncLens"
 license=('MIT')
 depends=(
     'qt6-webengine'
+    'qt6-webchannel'
     'qt6-base'
     'qt6-svg'
 )

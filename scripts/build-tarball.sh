@@ -7,7 +7,9 @@
 # holds a relocatable tree for scripts/install.sh --user:
 #
 #   bin/synclens, bin/synclensctl
-#   share/applications/synclens.desktop
+#   share/applications/synclens.desktop, synclens-placeholder.desktop
+#   share/mime/packages/synclens.xml
+#   share/kio/servicemenus/synclens.desktop, share/nemo/actions/*.nemo_action
 #   share/icons/hicolor/scalable/{apps,status}/synclens*.svg
 #   share/systemd/user/synclens.service   ($XDG_DATA_HOME/systemd/user)
 #   share/licenses/synclens/LICENSE

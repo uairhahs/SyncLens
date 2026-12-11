@@ -15,7 +15,7 @@ runs:
         # curl and ca-certificates are for install.sh; patchelf for the
         # missing-library test.
         PACKAGES: >-
-          cmake ninja-build pkg-config g++ qt6-base-dev qt6-webengine-dev
+          cmake ninja-build pkg-config g++ qt6-base-dev qt6-webengine-dev qt6-webchannel-dev
           qt6-svg-dev libgl-dev libsecret-1-dev patchelf curl ca-certificates
       run: |
         . /etc/os-release

@@ -30,6 +30,10 @@ private:
     SyncInstance *instanceById(const QString &id) const;
     // Show this instance's window and close the others to the tray.
     void switchTo(const QString &id);
+    // A file manager action (--share, --show, --add PATH), from this launch
+    // or a later one: run it in the instance served from this computer.
+    void handleFileRequest(const QString &action, const QString &path);
+    void runOnLocalInstance(const QString &action, const QString &path);
     void syncTrayInstances();
 
     void applyTheme(bool force = false);

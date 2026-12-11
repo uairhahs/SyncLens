@@ -1,0 +1,8 @@
+# Nemo (Cinnamon) action. Installed to share/nemo/actions/.
+[Nemo Action]
+Name=Remove from This Device
+Comment=Remove this from this device; other devices keep it (selective sync)
+Exec=synclens --remove-local %F
+Icon-Name=edit-clear
+Selection=s
+Extensions=any;

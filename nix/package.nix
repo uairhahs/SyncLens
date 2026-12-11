@@ -7,6 +7,7 @@
   wrapQtAppsHook,
   qtbase,
   qtwebengine,
+  qtwebchannel,
   qtsvg,
   libsecret,
 }:
@@ -27,6 +28,7 @@ stdenv.mkDerivation {
   buildInputs = [
     qtbase
     qtwebengine
+    qtwebchannel
     qtsvg
     libsecret
   ];

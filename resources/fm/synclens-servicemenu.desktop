@@ -1,0 +1,45 @@
+# Dolphin (KDE) service menu: a "Resilio Sync" submenu on files and folders.
+# Installed to share/kio/servicemenus/synclens.desktop.
+#
+# KIO gives the submenu the icon of its first action, so "Show in SyncLens"
+# comes first. One file keeps that order: actions from several files that
+# share a submenu are merged in no fixed order.
+[Desktop Entry]
+Type=Service
+MimeType=all/all;
+X-KDE-Protocols=file
+X-KDE-Submenu=Resilio Sync
+X-KDE-MinNumberOfUrls=1
+X-KDE-MaxNumberOfUrls=1
+Icon=synclens
+Actions=show;share;_SEPARATOR_;sync;removeLocal;removeAll;_SEPARATOR_;add;
+
+[Desktop Action show]
+Name=Show in SyncLens
+Icon=synclens
+Exec=synclens --show %f
+
+[Desktop Action share]
+Name=Share…
+Icon=document-share
+Exec=synclens --share %f
+
+[Desktop Action sync]
+Name=Sync to This Device
+Icon=folder-download
+Exec=synclens --sync %f
+
+[Desktop Action removeLocal]
+Name=Remove from This Device
+Icon=edit-clear
+Exec=synclens --remove-local %f
+
+[Desktop Action removeAll]
+Name=Remove from All Devices…
+Icon=edit-delete
+Exec=synclens --remove-all %f
+
+[Desktop Action add]
+Name=Add to Resilio Sync…
+Icon=folder-sync
+Exec=synclens --add %f

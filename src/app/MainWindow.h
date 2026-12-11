@@ -17,11 +17,13 @@ public:
     void applyConfig(const InstanceConfig &cfg);
     void reconnect();
     void setThemeScript(const QString &source);
+    void runFileRequest(const QString &action, const QString &path);
 
 signals:
     void instanceConfigChanged(const InstanceConfig &config);
     void manageInstancesRequested();
     void reconnectRequested();
+    void notificationRequested(const QString &title, const QString &message);
     void checkForUpdatesRequested(QWidget *parent);
 
 protected:
