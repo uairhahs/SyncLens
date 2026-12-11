@@ -38,6 +38,9 @@ public:
 
     bool launchOnLogin() const;
     void setLaunchOnLogin(bool value);
+    // Rewrites the autostart entry when its command no longer matches this
+    // copy of SyncLens, e.g. one written by an older version under Nix.
+    void refreshAutostartEntry();
 
     bool notificationsEnabled() const;
     void setNotificationsEnabled(bool value);

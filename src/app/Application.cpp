@@ -147,6 +147,7 @@ int Application::run()
     if (!m_single->claim())
         return 0;
     new QuitOnSignal(this);
+    m_settings->refreshAutostartEntry();
     connect(m_single, &SingleInstance::activationRequested, this, [this](const QString &token)
             {
         // On Wayland a window may only take focus with the launcher's token;

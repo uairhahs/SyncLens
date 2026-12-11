@@ -77,7 +77,7 @@ You can also run the same command again whenever SyncLens tells you a new versio
 
 | Option             | Effect                                        |
 | ------------------ | --------------------------------------------- |
-| `--version v0.3.0` | Install that release instead of the latest    |
+| `--version v0.3.1` | Install that release instead of the latest    |
 | `--force`          | Reinstall the same version, or downgrade      |
 | `--user`           | Per-user install even on Arch                 |
 | `--uninstall`      | Remove a per-user install (settings are kept) |
@@ -102,7 +102,7 @@ To update, `git pull` and run `makepkg -si` again. After an upgrade pacman remin
 Run it directly:
 
 ```bash
-nix run github:uairhahs/SyncLens/v0.3.0
+nix run github:uairhahs/SyncLens/v0.3.1
 ```
 
 On NixOS, add it as a flake input and include the package in your configuration:
@@ -110,7 +110,7 @@ On NixOS, add it as a flake input and include the package in your configuration:
 ```nix
 # flake.nix
 inputs.synclens = {
-  url = "github:uairhahs/SyncLens/v0.3.0";
+  url = "github:uairhahs/SyncLens/v0.3.1";
   inputs.nixpkgs.follows = "nixpkgs";
 };
 
@@ -233,7 +233,7 @@ Open **Menu > Settings** to configure:
 - **Name**: label shown in the window title and tray tooltip for this instance
 - **WebUI URL**: change if Resilio is bound to a non-default address or port
 - **Start minimized to tray**: launch without showing the main window
-- **Launch on login**: writes `~/.config/autostart/synclens.desktop` so your desktop environment starts SyncLens automatically; uncheck to remove it
+- **Launch on login**: writes `~/.config/autostart/synclens.desktop` so your desktop environment starts SyncLens automatically; uncheck to remove it. Installed with Nix, the entry runs the `synclens` on your `PATH`, so it keeps working after an update; SyncLens repairs an entry an older version wrote the next time it starts
 - **Desktop notifications**: toggle wrapper notifications on or off
 - **WebUI theme**: recolour the WebUI (see [Themes](#themes))
 - **Check for updates daily**: ask GitHub once a day whether a newer release exists, and notify once per new version. **Help > Check for Updates** checks on demand
