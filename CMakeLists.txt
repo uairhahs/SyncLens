@@ -3,6 +3,28 @@ project(SyncLens VERSION 0.3.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Access Qt's data symbols through the GOT instead of copying them into the
+# executable. Arch and its derivatives build Qt with no_direct_extern_access:
+# its libraries carry GNU_PROPERTY_1_NEEDED_INDIRECT_EXTERN_ACCESS, and the
+# loader refuses (exit 127) an executable with copy relocations against their
+# protected symbols, such as QSocketNotifier::staticMetaObject. Such a Qt adds
+# the flag to its consumers itself; a Qt built without it (Debian's, which the
+# per-user tarball is built against) does not, so add it here so the tarball
+# also runs on Arch's Qt. GCC and Clang spell the flag differently.
+include(CheckCXXCompilerFlag)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set(SYNCLENS_INDIRECT_EXTERN_FLAG -mno-direct-extern-access)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    set(SYNCLENS_INDIRECT_EXTERN_FLAG -fno-direct-access-external-data)
+endif()
+if(SYNCLENS_INDIRECT_EXTERN_FLAG)
+    check_cxx_compiler_flag(${SYNCLENS_INDIRECT_EXTERN_FLAG} HAVE_INDIRECT_EXTERN_ACCESS)
+    if(HAVE_INDIRECT_EXTERN_ACCESS)
+        add_compile_options(${SYNCLENS_INDIRECT_EXTERN_FLAG})
+    endif()
+endif()
+
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)

@@ -283,9 +283,11 @@ install_user() {
 	[[ -x "${root}/bin/synclens" ]] || die "the tarball has no bin/synclens"
 
 	# The binary uses the system's Qt: check every library resolves (Qt 6.8+,
-	# QtWebEngine, libsecret, glibc) before replacing anything.
-	local libs missing
-	libs="$(ldd "${root}/bin/synclens" 2>&1 || true)"
+	# QtWebEngine, libsecret, glibc) and that the loader accepts its
+	# relocations (-r), before replacing anything. Without -r, a binary the
+	# loader refuses at startup (exit 127) passes.
+	local libs missing ldd_status=0
+	libs="$(ldd -r "${root}/bin/synclens" 2>&1)" || ldd_status=$?
 	missing="$(grep -E 'not found' <<<"${libs}" || true)"
 	if [[ -n ${missing} ]]; then
 		say "error: SyncLens needs libraries this system lacks:" >&2
@@ -293,6 +295,12 @@ install_user() {
 		say "Install Qt 6.8 or later with QtWebEngine and QtSvg, and libsecret, for example:" >&2
 		say "  Debian 13+, Ubuntu 25.10+: sudo apt install libqt6webenginewidgets6 libqt6svg6 libsecret-1-0" >&2
 		say "  Fedora:                    sudo dnf install qt6-qtwebengine qt6-qtsvg libsecret" >&2
+		exit 1
+	fi
+	if [[ ${ldd_status} -ne 0 ]]; then
+		say "error: this release's SyncLens cannot start against this system's libraries:" >&2
+		grep -v -- '=>' <<<"${libs}" | grep -v 'linux-vdso' >&2 || true
+		say "Nothing was changed. On Arch-based systems, install without --user." >&2
 		exit 1
 	fi
 
