@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QJsonDocument>
 #include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QString>
 #include <QUrl>
 #include <QUrlQuery>
@@ -27,6 +28,11 @@ public:
     // "http://127.0.0.1:8888" becomes "http://127.0.0.1:8888/gui/".
     static QUrl guiUrl(const QString &url);
 
+    // What the last request ended with, for explaining a failure: the
+    // network error (NoError on success) and the HTTP status (0 if none).
+    QNetworkReply::NetworkError lastNetworkError() const { return m_lastError; }
+    int lastHttpStatus() const { return m_lastStatus; }
+
 private:
     bool fetchToken(QString *error);
     // Sends the request and waits for it. Sets *body and *status either way;
@@ -39,4 +45,6 @@ private:
     QByteArray m_auth;
     QString m_token;
     int m_timeoutMs;
+    QNetworkReply::NetworkError m_lastError = QNetworkReply::NoError;
+    int m_lastStatus = 0;
 };

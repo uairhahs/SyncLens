@@ -42,6 +42,8 @@ bool ResilioClient::send(const QUrl &url, bool post, QByteArray *body,
 
     *status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     *body = reply->readAll();
+    m_lastError = reply->error();
+    m_lastStatus = *status;
     const bool ok = reply->error() == QNetworkReply::NoError;
     if (!ok)
     {

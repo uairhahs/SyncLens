@@ -313,7 +313,9 @@ The service unit is installed to `$PREFIX/lib/systemd/user/synclens.service` and
 `synclensctl` talks to Resilio Sync through the WebUI's API, so it works on a headless host and in scripts. It uses the instances and saved logins from SyncLens; pass `--url` and `--user` with `SYNCLENS_PASSWORD` or `--password-file` to reach another server.
 
 ```bash
-synclensctl instances                     # instances saved in SyncLens
+synclensctl instances                     # instances saved in SyncLens, and whether each has a login
+synclensctl instances set-url Home http://127.0.0.1:8888/gui/
+                                          # move an instance to a new URL, with its login
 synclensctl folders                       # state, online/total peers, size, path
 synclensctl peers Documents               # a folder's peers and when each was last seen
 synclensctl stale --days 30 --root /sync  # quiet peers and folders, folders in error,
@@ -323,6 +325,8 @@ synclensctl raw getsyncfolders            # any API action, printed as JSON
 ```
 
 `remove` leaves the folder on other devices and its files in place unless you add `--all-devices` or `--delete-files`. Other devices drop a folder removed with `--all-devices` a few seconds later but keep its directory; `stale --root` lists those. `--json` prints `folders` and `peers` as JSON. The API is undocumented: the actions come from the WebUI's own code, so a Resilio update can change them. `raw` lets you call one before `synclensctl` has a command for it.
+
+When a call fails, `synclensctl` names the instance and URL it tried. If the connection to this computer is refused, it reads the running Resilio Sync's config to find the WebUI's real address and prints the `instances set-url` command that fixes the instance. If the login is refused, it says whether a login was saved for that URL and which instance on the same host has one. `set-url` moves the saved login only when the host stays the same, so a password never follows a URL to another machine; `--url` with `--instance` follows the same rule.
 
 ## Contributing
 

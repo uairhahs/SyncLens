@@ -10,9 +10,12 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QNetworkReply>
+#include <QRegularExpression>
 #include <QTextStream>
 
 #include <algorithm>
@@ -35,56 +38,122 @@ struct Target
     QString url;
     QString username;
     QString password;
+    // The saved instance this is, if any (also when --url names its URL).
+    QString instanceId;
+    QString instanceName;
+    // Where the password came from: "saved", "SYNCLENS_PASSWORD",
+    // "--password-file", or empty when there is none.
+    QString loginSource;
 };
 
-// Picks the instance from --url or --instance (name or id), else SyncLens's
-// default one. The password comes from SYNCLENS_PASSWORD, --password-file or
-// the keyring entry SyncLens saved for that URL and user, in that order.
+// True when two WebUI URLs are on the same server (scheme and host), so a
+// login saved for one may be sent to the other. The port may differ: that
+// is the same Resilio after a change of WebUI port.
+bool sameHost(const QString &a, const QString &b)
+{
+    const QUrl x = ResilioClient::guiUrl(a);
+    const QUrl y = ResilioClient::guiUrl(b);
+    return x.scheme() == y.scheme() && x.host().compare(y.host(), Qt::CaseInsensitive) == 0;
+}
+
+// The login SyncLens saved for an instance URL. It is keyed by the URL as
+// typed, usually ending in /gui/.
+Credential savedLogin(const QString &url)
+{
+    Credential saved = CredentialStore::load(url);
+    if (!saved.valid)
+        saved = CredentialStore::load(ResilioClient::guiUrl(url).toString());
+    return saved;
+}
+
+// Finds a saved instance by id or name. An id match wins; a name must match
+// exactly one instance.
+bool findInstance(const SettingsManager &settings, const QString &want, InstanceConfig *found,
+                  QString *error)
+{
+    QList<InstanceConfig> byName;
+    for (const InstanceConfig &cfg : settings.instances())
+    {
+        if (cfg.id == want)
+        {
+            *found = cfg;
+            return true;
+        }
+        if (cfg.name.compare(want, Qt::CaseInsensitive) == 0)
+            byName.append(cfg);
+    }
+    if (byName.size() == 1)
+    {
+        *found = byName.first();
+        return true;
+    }
+    *error = byName.isEmpty()
+                 ? QStringLiteral("no SyncLens instance named \"%1\" (see `instances`)").arg(want)
+                 : QStringLiteral("%1 SyncLens instances are named \"%2\"; use the id from `instances`")
+                       .arg(byName.size())
+                       .arg(want);
+    return false;
+}
+
+// Picks the instance from --instance (name or id), else SyncLens's default
+// one. --url replaces its URL; with --instance as well, that instance's login
+// goes along, but only to the same host. The password comes from
+// SYNCLENS_PASSWORD, --password-file or the keyring entry SyncLens saved for
+// the instance and user, in that order.
 bool resolveTarget(const QCommandLineParser &p, Target *t, QString *error)
 {
     SettingsManager settings;
-    if (p.isSet("url"))
+    InstanceConfig inst;
+    const bool byUrl = p.isSet("url");
+    if (!byUrl || p.isSet("instance"))
     {
-        t->url = p.value("url");
+        const QString want = p.isSet("instance") ? p.value("instance")
+                                                 : settings.defaultInstanceId();
+        if (!findInstance(settings, want, &inst, error))
+            return false;
+        t->instanceId = inst.id;
+        t->instanceName = inst.name;
+    }
+
+    QString loginUrl = inst.url; // where the saved login, if any, is kept
+    if (!byUrl)
+    {
+        t->url = inst.url;
     }
     else
     {
-        // An id match wins; a name must match exactly one instance.
-        const QString want = p.isSet("instance") ? p.value("instance")
-                                                 : settings.defaultInstanceId();
-        QStringList byName;
-        for (const InstanceConfig &cfg : settings.instances())
+        t->url = p.value("url");
+        if (!t->instanceId.isEmpty() && !sameHost(inst.url, t->url))
         {
-            if (cfg.id == want)
-            {
-                byName = {cfg.url};
-                break;
-            }
-            if (cfg.name.compare(want, Qt::CaseInsensitive) == 0)
-                byName.append(cfg.url);
-        }
-        if (byName.size() != 1)
-        {
-            *error = byName.isEmpty()
-                         ? QStringLiteral("no SyncLens instance named \"%1\"").arg(want)
-                         : QStringLiteral("%1 SyncLens instances are named \"%2\"; use the id from `instances`")
-                               .arg(byName.size())
-                               .arg(want);
+            *error = QStringLiteral("%1 is not on the same host as instance \"%2\" (%3), so its "
+                                    "saved login is not sent there; drop --instance and pass --user")
+                         .arg(t->url, inst.name, inst.url);
             return false;
         }
-        t->url = byName.first();
+        if (t->instanceId.isEmpty())
+        {
+            // A saved instance at this URL lends its name and login.
+            loginUrl = t->url;
+            const QUrl gui = ResilioClient::guiUrl(t->url);
+            for (const InstanceConfig &cfg : settings.instances())
+                if (ResilioClient::guiUrl(cfg.url) == gui)
+                {
+                    t->instanceId = cfg.id;
+                    t->instanceName = cfg.name;
+                    loginUrl = cfg.url;
+                    break;
+                }
+        }
     }
 
-    // SyncLens saves the login under the URL as typed, usually ending in /gui/.
-    Credential saved = CredentialStore::load(t->url);
-    if (!saved.valid)
-        saved = CredentialStore::load(ResilioClient::guiUrl(t->url).toString());
+    const Credential saved = savedLogin(loginUrl);
     t->username = p.isSet("user") ? p.value("user")
                 : saved.username.isEmpty() ? qEnvironmentVariable("SYNCLENS_USER")
                                            : saved.username;
     if (!qEnvironmentVariable("SYNCLENS_PASSWORD").isEmpty())
     {
         t->password = qEnvironmentVariable("SYNCLENS_PASSWORD");
+        t->loginSource = QStringLiteral("SYNCLENS_PASSWORD");
     }
     else if (p.isSet("password-file"))
     {
@@ -95,10 +164,12 @@ bool resolveTarget(const QCommandLineParser &p, Target *t, QString *error)
             return false;
         }
         t->password = QString::fromUtf8(f.readAll()).trimmed();
+        t->loginSource = QStringLiteral("--password-file");
     }
     else if (saved.valid && t->username == saved.username)
     {
         t->password = saved.password;
+        t->loginSource = QStringLiteral("saved");
     }
     return true;
 }
@@ -107,17 +178,6 @@ void printJson(const QJsonDocument &doc)
 {
     out << doc.toJson(QJsonDocument::Indented);
     out.flush();
-}
-
-int cmdInstances()
-{
-    SettingsManager settings;
-    const QString def = settings.defaultInstanceId();
-    for (const InstanceConfig &cfg : settings.instances())
-        out << (cfg.id == def ? "* " : "  ") << cfg.name << "  " << cfg.url
-            << "  (" << cfg.id << ")\n";
-    out.flush();
-    return 0;
 }
 
 // raw ACTION [KEY=VALUE ...]: any action, reply printed as JSON.
@@ -261,6 +321,243 @@ bool findFolder(const QJsonArray &folders, const QString &key, QJsonObject *foun
                        .arg(matches.size())
                        .arg(key);
     return false;
+}
+
+// ---- explaining a failed call ------------------------------------------------
+
+bool isLocalHost(const QString &host)
+{
+    return host.compare(QStringLiteral("localhost"), Qt::CaseInsensitive) == 0 ||
+           QHostAddress(host).isLoopback();
+}
+
+// The WebUI URLs of the Resilio Sync processes on this computer, from the
+// --config file each was started with (Resilio's default when there is none).
+// Best effort: a process or config this user cannot read is skipped.
+QStringList localWebUis()
+{
+    QStringList urls;
+    const QStringList entries = QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString &pid : entries)
+    {
+        bool numeric = false;
+        pid.toLongLong(&numeric);
+        if (!numeric)
+            continue;
+        QFile comm(QStringLiteral("/proc/%1/comm").arg(pid));
+        if (!comm.open(QIODevice::ReadOnly) || comm.readAll().trimmed() != "rslsync")
+            continue;
+        QFile cmdline(QStringLiteral("/proc/%1/cmdline").arg(pid));
+        if (!cmdline.open(QIODevice::ReadOnly))
+            continue;
+        const QList<QByteArray> args = cmdline.readAll().split('\0');
+        QString config;
+        for (qsizetype i = 0; i < args.size(); ++i)
+        {
+            if (args[i] == "--config" && i + 1 < args.size())
+                config = QString::fromLocal8Bit(args[i + 1]);
+            else if (args[i].startsWith("--config="))
+                config = QString::fromLocal8Bit(args[i].mid(9));
+        }
+
+        QString listen = QStringLiteral("127.0.0.1:8888");
+        bool https = false;
+        if (!config.isEmpty())
+        {
+            QFile f(config);
+            if (!f.open(QIODevice::ReadOnly))
+                continue;
+            const QJsonObject webui = QJsonDocument::fromJson(f.readAll()).object().value("webui").toObject();
+            if (webui.contains("listen"))
+                listen = webui.value("listen").toString();
+            https = webui.value("force_https").toBool();
+        }
+        const qsizetype colon = listen.lastIndexOf(':');
+        if (colon < 0)
+            continue;
+        QString host = listen.left(colon);
+        const QString port = listen.mid(colon + 1);
+        if (host.isEmpty() || host == "0.0.0.0" || host == "::" || host == "[::]")
+            host = QStringLiteral("127.0.0.1");
+        else if (host.contains(':') && !host.startsWith('['))
+            host = '[' + host + ']';
+        const QString url = QStringLiteral("%1://%2:%3/gui/").arg(https ? "https" : "http", host, port);
+        if (!urls.contains(url))
+            urls.append(url);
+    }
+    return urls;
+}
+
+QString shellQuote(const QString &s)
+{
+    static const QRegularExpression plain(QStringLiteral("^[A-Za-z0-9_.:/@-]+$"));
+    return plain.match(s).hasMatch() ? s : '\'' + QString(s).replace('\'', "'\\''") + '\'';
+}
+
+// After a failed call, says which instance and URL it went to and, for a
+// refused connection or login, what is likely wrong and how to fix it.
+void explainFailure(const ResilioClient &client, const Target &t)
+{
+    const int status = client.lastHttpStatus();
+    const QNetworkReply::NetworkError netError = client.lastNetworkError();
+    if (netError == QNetworkReply::NoError || (status != 0 && status != 401))
+        return;
+
+    const QString gui = ResilioClient::guiUrl(t.url).toString();
+    err << "  instance: "
+        << (t.instanceName.isEmpty() ? QStringLiteral("none") : '"' + t.instanceName + '"')
+        << " at " << gui << '\n';
+
+    if (status == 401)
+    {
+        if (t.loginSource == QStringLiteral("saved"))
+        {
+            err << "  Its saved login was refused. Log in again in SyncLens, or pass --user with\n"
+                   "  SYNCLENS_PASSWORD or --password-file.\n";
+        }
+        else if (!t.loginSource.isEmpty())
+        {
+            err << "  The password from " << t.loginSource << " was refused for user \""
+                << t.username << "\".\n";
+        }
+        else
+        {
+            QList<InstanceConfig> lenders;
+            SettingsManager settings;
+            for (const InstanceConfig &cfg : settings.instances())
+                if (cfg.id != t.instanceId && sameHost(cfg.url, t.url) && savedLogin(cfg.url).valid)
+                    lenders.append(cfg);
+            err << "  There is no saved login for this URL";
+            for (const InstanceConfig &cfg : std::as_const(lenders))
+                err << ".\n  Instance \"" << cfg.name << "\" (" << cfg.url
+                    << ") on the same host has one; to use it here, add\n    --instance "
+                    << shellQuote(cfg.name);
+            if (!lenders.isEmpty())
+                err << '\n';
+            else
+                err << ". Pass --user with SYNCLENS_PASSWORD or --password-file,\n"
+                       "  or log in once in SyncLens.\n";
+        }
+    }
+    else if (isLocalHost(QUrl(gui).host()) &&
+             (netError == QNetworkReply::ConnectionRefusedError ||
+              netError == QNetworkReply::HostNotFoundError))
+    {
+        QStringList found = localWebUis();
+        found.removeAll(gui);
+        if (found.isEmpty())
+        {
+            err << "  No other Resilio Sync WebUI found on this computer (no rslsync process this\n"
+                   "  user can read). Is Resilio Sync running?\n";
+        }
+        else
+        {
+            err << "  Resilio Sync on this computer serves its WebUI at " << found.join(", ") << ".\n";
+            if (!t.instanceName.isEmpty())
+                err << "  To point the instance there:\n    synclensctl instances set-url "
+                    << shellQuote(t.instanceName) << ' ' << found.first() << '\n';
+            else
+                err << "  Pass --url " << found.first() << " instead.\n";
+        }
+    }
+    err.flush();
+}
+
+// ---- instances ---------------------------------------------------------------
+
+int cmdListInstances()
+{
+    SettingsManager settings;
+    const QString def = settings.defaultInstanceId();
+    QList<QStringList> rows = {{"", "NAME", "URL", "LOGIN", "ID"}};
+    for (const InstanceConfig &cfg : settings.instances())
+        rows.append({cfg.id == def ? QStringLiteral("*") : QString(), cfg.name, cfg.url,
+                     savedLogin(cfg.url).valid ? QStringLiteral("saved") : QStringLiteral("none"),
+                     cfg.id});
+    printTable(rows);
+    return 0;
+}
+
+// instances set-url NAME URL: moves an instance to a new WebUI URL, and its
+// saved login with it when the new URL is on the same host. Then checks it.
+int cmdSetUrl(const QStringList &args)
+{
+    if (args.size() != 2)
+        return fail(QStringLiteral("instances set-url needs an instance (name or id) and a URL"));
+    SettingsManager settings;
+    InstanceConfig inst;
+    QString error;
+    if (!findInstance(settings, args[0], &inst, &error))
+        return fail(error);
+    const QUrl typed(args[1].trimmed());
+    if (!typed.isValid() || typed.host().isEmpty() ||
+        (typed.scheme() != "http" && typed.scheme() != "https"))
+        return fail(QStringLiteral("expected an http:// or https:// URL, got \"%1\"").arg(args[1]));
+
+    const QString oldUrl = inst.url;
+    const QString newUrl = ResilioClient::guiUrl(typed.toString()).toString();
+    if (ResilioClient::guiUrl(oldUrl).toString() == newUrl)
+    {
+        out << "Instance \"" << inst.name << "\" is already at " << newUrl << "." << Qt::endl;
+        return 0;
+    }
+
+    QList<InstanceConfig> list = settings.instances();
+    for (InstanceConfig &cfg : list)
+        if (cfg.id == inst.id)
+            cfg.url = newUrl;
+    settings.setInstances(list);
+
+    const Credential login = savedLogin(oldUrl);
+    QString loginNote;
+    if (login.valid && sameHost(oldUrl, newUrl))
+    {
+        CredentialStore::save(newUrl, login.username, login.password);
+        CredentialStore::clear(oldUrl);
+        if (ResilioClient::guiUrl(oldUrl).toString() != oldUrl)
+            CredentialStore::clear(ResilioClient::guiUrl(oldUrl).toString());
+        loginNote = QStringLiteral("its saved login moved with it");
+    }
+    else if (login.valid)
+    {
+        loginNote = QStringLiteral("its saved login stays with the old URL, because a password is "
+                                   "never sent to another host; log in again in SyncLens");
+    }
+    else
+    {
+        loginNote = QStringLiteral("it has no saved login");
+    }
+    out << "Instance \"" << inst.name << "\" now at " << newUrl << " (was " << oldUrl << "); "
+        << loginNote << "." << Qt::endl;
+    out << "Restart SyncLens if it is running, so it opens the new URL." << Qt::endl;
+
+    Target target{newUrl, QString(), QString(), inst.id, inst.name, QString()};
+    if (login.valid && sameHost(oldUrl, newUrl))
+    {
+        target.username = login.username;
+        target.password = login.password;
+        target.loginSource = QStringLiteral("saved");
+    }
+    ResilioClient client(newUrl, target.username, target.password);
+    const QJsonDocument doc = client.call(QStringLiteral("version"), {}, &error);
+    if (doc.isNull())
+    {
+        fail(QStringLiteral("saved, but the check failed: %1").arg(error));
+        explainFailure(client, target);
+        return 1;
+    }
+    out << "Checked: Resilio Sync " << doc.object().value("value").toString() << " answers there."
+        << Qt::endl;
+    return 0;
+}
+
+int cmdInstances(const QStringList &args)
+{
+    if (args.isEmpty())
+        return cmdListInstances();
+    if (args.first() == "set-url")
+        return cmdSetUrl(args.mid(1));
+    return fail(QStringLiteral("unknown instances command \"%1\" (see --help)").arg(args.first()));
 }
 
 // ---- commands --------------------------------------------------------------
@@ -465,7 +762,11 @@ int main(int argc, char *argv[])
         "Query and manage a Resilio Sync instance through its WebUI API.\n"
         "\n"
         "Commands:\n"
-        "  instances                  list the instances saved in SyncLens\n"
+        "  instances                  list the instances saved in SyncLens, with their\n"
+        "                             URL and whether a login is saved for it\n"
+        "  instances set-url INSTANCE URL\n"
+        "                             move an instance to a new WebUI URL, with its\n"
+        "                             saved login if the host is the same, and check it\n"
         "  folders                    list sync folders with state, peers and size\n"
         "  peers FOLDER               list a folder's peers and when each was last seen\n"
         "  stale [--days N] [--root DIR]\n"
@@ -477,12 +778,13 @@ int main(int argc, char *argv[])
         "FOLDER is a name, path or id as `folders` shows it.\n"
         "\n"
         "Credentials: SyncLens's saved login for the instance, or --user with\n"
-        "SYNCLENS_PASSWORD or --password-file."));
+        "SYNCLENS_PASSWORD or --password-file. --url with --instance reaches the\n"
+        "instance at another URL with its saved login, if the host is the same."));
     p.addHelpOption();
     p.addVersionOption();
     p.addOptions({
         {{"i", "instance"}, "SyncLens instance, by name or id (default: SyncLens's default).", "name"},
-        {{"u", "url"}, "WebUI URL, instead of a saved instance.", "url"},
+        {{"u", "url"}, "WebUI URL, instead of a saved instance's (with --instance, keeps its login on the same host).", "url"},
         {"user", "WebUI username.", "name"},
         {"password-file", "Read the WebUI password from this file.", "path"},
         {"json", "folders, peers: print JSON instead of a table."},
@@ -502,7 +804,7 @@ int main(int argc, char *argv[])
     const QStringList rest = args.mid(1);
 
     if (command == "instances")
-        return cmdInstances();
+        return cmdInstances(rest);
 
     Target target;
     QString error;
@@ -510,21 +812,36 @@ int main(int argc, char *argv[])
         return fail(error);
     ResilioClient client(target.url, target.username, target.password);
 
+    int rc = 0;
     if (command == "folders")
-        return cmdFolders(client, p.isSet("json"));
-    if (command == "peers")
-        return cmdPeers(client, rest, p.isSet("json"));
-    if (command == "stale")
+    {
+        rc = cmdFolders(client, p.isSet("json"));
+    }
+    else if (command == "peers")
+    {
+        rc = cmdPeers(client, rest, p.isSet("json"));
+    }
+    else if (command == "stale")
     {
         bool ok = false;
         const int days = p.value("days").toInt(&ok);
         if (!ok || days < 0)
             return fail(QStringLiteral("--days needs a number"));
-        return cmdStale(client, days, p.value("root"));
+        rc = cmdStale(client, days, p.value("root"));
     }
-    if (command == "remove")
-        return cmdRemove(client, rest, p.isSet("delete-files"), p.isSet("all-devices"), p.isSet("yes"));
-    if (command == "raw")
-        return cmdRaw(client, rest);
-    return fail(QStringLiteral("unknown command \"%1\" (see --help)").arg(command));
+    else if (command == "remove")
+    {
+        rc = cmdRemove(client, rest, p.isSet("delete-files"), p.isSet("all-devices"), p.isSet("yes"));
+    }
+    else if (command == "raw")
+    {
+        rc = cmdRaw(client, rest);
+    }
+    else
+    {
+        return fail(QStringLiteral("unknown command \"%1\" (see --help)").arg(command));
+    }
+    if (rc != 0)
+        explainFailure(client, target);
+    return rc;
 }
