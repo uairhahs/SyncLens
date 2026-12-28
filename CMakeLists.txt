@@ -105,6 +105,13 @@ target_link_libraries(synclens PRIVATE
 # so it runs on a headless host.
 qt_add_executable(synclensctl
     src/cli/main.cpp
+    src/cli/Cli.h
+    src/cli/Output.cpp
+    src/cli/Target.cpp
+    src/cli/Api.cpp
+    src/cli/CmdFolders.cpp
+    src/cli/CmdDevice.cpp
+    src/cli/CmdJobs.cpp
     src/api/ResilioClient.h
     src/api/ResilioClient.cpp
     src/settings/SettingsManager.h

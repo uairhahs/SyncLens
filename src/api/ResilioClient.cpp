@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QEventLoop>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -52,7 +53,14 @@ bool ResilioClient::send(const QUrl &url, bool post, QByteArray *body,
         if (*status == 401)
             *error = QStringLiteral("authentication failed (HTTP 401)");
         else if (*status != 0)
-            *error = QStringLiteral("HTTP %1: %2").arg(*status).arg(QString::fromUtf8(*body).trimmed());
+        {
+            // Resilio puts its reason in {"error": "..."}; show just that.
+            const QJsonValue reason = QJsonDocument::fromJson(*body).object().value("error");
+            *error = QStringLiteral("HTTP %1: %2")
+                         .arg(*status)
+                         .arg(reason.isString() ? reason.toString()
+                                                : QString::fromUtf8(*body).trimmed());
+        }
         else if (reply->error() == QNetworkReply::OperationCanceledError ||
                  reply->error() == QNetworkReply::TimeoutError)
             *error = QStringLiteral("no reply from %1 after %2 s")

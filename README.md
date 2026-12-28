@@ -316,15 +316,25 @@ The service unit is installed to `$PREFIX/lib/systemd/user/synclens.service` and
 synclensctl instances                     # instances saved in SyncLens, and whether each has a login
 synclensctl instances set-url Home http://127.0.0.1:8888/gui/
                                           # move an instance to a new URL, with its login
-synclensctl folders                       # state, online/total peers, size, path
-synclensctl peers Documents               # a folder's peers and when each was last seen
+synclensctl folders                       # state, peers, size, archive, path
+synclensctl folder Documents              # everything about one folder
+synclensctl prefs Documents archive=off   # stop keeping deleted files in .sync/Archive
+synclensctl pause Documents               # pause one folder; `pause` alone pauses all syncing
 synclensctl stale --days 30 --root /sync  # quiet peers and folders, folders in error,
                                           # and directories under /sync that are not synced
 synclensctl remove Documents              # disconnect it here, keeping its files (asks first)
+synclensctl advanced sync_trash_ttl=7     # any advanced setting, as in the WebUI
+synclensctl status                        # paused or running, load, speed, error counts
+synclensctl devices                       # devices linked to this identity
+synclensctl api                           # every WebUI API action, and the command for it
 synclensctl raw getsyncfolders            # any API action, printed as JSON
 ```
 
-`remove` leaves the folder on other devices and its files in place unless you add `--all-devices` or `--delete-files`. Other devices drop a folder removed with `--all-devices` a few seconds later but keep its directory; `stale --root` lists those. `--json` prints `folders` and `peers` as JSON. The API is undocumented: the actions come from the WebUI's own code, so a Resilio update can change them. `raw` lets you call one before `synclensctl` has a command for it.
+`synclensctl --help` lists every command, grouped into folders, file sharing and this device. Commands print a table; `--json` prints the reply instead. Folder keys, share links and passwords in replies are hidden unless you add `--show-secrets`; commands whose job is to make one (`link`, `key new`) print it. Anything that deletes, unlinks or stops Resilio asks first (`-y` skips the question).
+
+`remove` leaves the folder on other devices and its files in place unless you add `--all-devices` or `--delete-files`. Other devices drop a folder removed with `--all-devices` a few seconds later but keep its directory; `stale --root` lists those.
+
+The API is undocumented. [docs/api.md](docs/api.md) maps every action the WebUI's own code uses, with its parameters, whether it only reads, changes something or is dangerous, and the command that covers it; `synclensctl api ACTION` shows the same. A Resilio update can change the API. `raw` calls any action and warns about a name or parameter the WebUI never uses.
 
 When a call fails, `synclensctl` names the instance and URL it tried. If the connection to this computer is refused, it reads the running Resilio Sync's config to find the WebUI's real address and prints the `instances set-url` command that fixes the instance. If the login is refused, it says whether a login was saved for that URL and which instance on the same host has one. `set-url` moves the saved login only when the host stays the same, so a password never follows a URL to another machine; `--url` with `--instance` follows the same rule.
 
