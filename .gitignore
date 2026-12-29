@@ -33,3 +33,7 @@ packaging/*.log
 
 # local-only tooling (README screenshot generator)
 /.github/scripts/
+
+# Rust port build output
+/rust/target/
+/rust/synclens-rs/.qmlls.ini
