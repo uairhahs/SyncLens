@@ -20,8 +20,11 @@ Commit subjects follow the existing style: `feat:`, `fix:`, `style:`, `docs:`, `
 | Lint                                           | `trunk check --ci` on the files the change touches (same linters as locally), and that version numbers agree                                          |
 | Build (Arch, latest Qt) and package            | `makepkg` builds the Arch package from the checkout, then `namcap` reviews it                                                                         |
 | Build (Debian 13, Qt 6.8) and per-user install | Builds the per-user tarball against Qt 6.8, the oldest supported, in a Debian 13 container, and installs, updates and uninstalls it with `install.sh` |
-| Build (Nix flake), tests and clippy            | `cargo fmt --check` and `cargo clippy`, then `nix build .#synclens`, which also runs `cargo test`                                                     |
+| Format and clippy                              | `cargo fmt --check` and `cargo clippy`                                                                                                                |
+| Build (Nix flake) and tests                    | `nix build .#synclens`, which also runs `cargo test`                                                                                                  |
 | Build gate                                     | Passes only if every job above passed. This is the one required check on `main`                                                                       |
+
+The two Rust jobs cache the compiled dependencies, above all CXX-Qt's C++, which takes minutes. A change to `Cargo.lock`, a `Cargo.toml` or the flake makes the next run compile them again.
 
 To run the same checks locally:
 

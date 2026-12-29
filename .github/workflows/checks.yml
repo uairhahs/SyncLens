@@ -158,9 +158,12 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
-  nix:
-    name: Build (Nix flake), tests and clippy
+  rust:
+    name: Format and clippy
     runs-on: ubuntu-latest
+    env:
+      # Smaller, so quicker to cache.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -168,11 +171,59 @@ jobs:
       - name: Install Nix
         uses: cachix/install-nix-action@v31
 
+      # Mostly CXX-Qt's C++, which takes minutes to compile. The flake decides
+      # the compiler and Qt.
+      - name: Cache compiled dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: clippy-${{ runner.arch }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'flake.nix', 'flake.lock') }}
+
       - name: Format
         run: nix develop --command cargo fmt --check
 
       - name: Clippy
         run: nix develop --command cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  nix:
+    name: Build (Nix flake) and tests
+    runs-on: ubuntu-latest
+    env:
+      DEPS_CACHE: /tmp/synclens-deps
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+
+      # The store path is a hash of everything the dependencies are built from.
+      - name: Find the dependencies' store path
+        id: deps
+        run: echo "path=$(nix eval --raw .#synclens.deps.outPath)" >>"${GITHUB_OUTPUT}"
+
+      - name: Cache compiled dependencies
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.DEPS_CACHE }}
+          key: nix-deps-${{ steps.deps.outputs.path }}
+
+      - name: Load the dependencies
+        if: steps.cache.outputs.cache-hit == 'true'
+        env:
+          DEPS: ${{ steps.deps.outputs.path }}
+        run: nix copy --no-check-sigs --from "file://${DEPS_CACHE}" "${DEPS}"
+
+      - name: Build the dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          DEPS: ${{ steps.deps.outputs.path }}
+        run: |
+          nix build .#synclens.deps --no-link --print-build-logs
+          nix copy --to "file://${DEPS_CACHE}?compression=zstd" "${DEPS}"
 
       # Runs cargo test as well.
       - name: nix build
@@ -181,7 +232,7 @@ jobs:
   gate:
     name: Build gate
     if: always()
-    needs: [lint, arch, debian, nix]
+    needs: [lint, arch, debian, rust, nix]
     runs-on: ubuntu-latest
     steps:
       - name: Require every check to succeed
