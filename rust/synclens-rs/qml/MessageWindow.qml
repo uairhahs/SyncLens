@@ -8,10 +8,8 @@ DialogWindow {
     property alias text: heading.text
     property string note: ""
     property string details: ""
-    property bool busy: false
 
     buttons: [qsTr("OK")]
-    closable: !busy
 
     Label {
         id: heading
@@ -46,11 +44,5 @@ DialogWindow {
             font.family: "monospace"
             text: message.details
         }
-    }
-
-    ProgressBar {
-        Layout.fillWidth: true
-        visible: message.busy
-        indeterminate: true
     }
 }

@@ -42,6 +42,14 @@ pub mod qobject {
         #[qproperty(QString, theme_script, READ, NOTIFY)]
         /// The page's half of the file manager integration.
         #[qproperty(QString, file_script, READ, CONSTANT)]
+        /// `{version, url, canInstall, note}`: a newer release, or "". `note`
+        /// says what installing involves, or why it is not possible here.
+        #[qproperty(QString, update, READ, NOTIFY)]
+        /// What the update is doing, or how it ended.
+        #[qproperty(QString, update_status, READ, NOTIFY)]
+        /// The installer's output, after it failed.
+        #[qproperty(QString, update_log, READ, NOTIFY)]
+        #[qproperty(bool, installing, READ, NOTIFY)]
         type Backend = super::BackendRust;
 
         /// Starts everything once the windows exist.
@@ -219,38 +227,20 @@ pub mod qobject {
 
         // ---- updates ----
 
+        /// Looks for a newer release. `tell` also reports that there is none.
         #[qinvokable]
-        fn check_for_updates(self: Pin<&mut Backend>);
+        fn check_for_updates(self: Pin<&mut Backend>, tell: bool);
 
-        /// `note` says what installing involves, or why it is not possible.
-        #[qsignal]
-        fn update_available(
-            self: Pin<&mut Backend>,
-            version: &QString,
-            url: &QString,
-            can_install: bool,
-            note: &QString,
-        );
-
+        /// Installs the release that was found, then restarts the app.
         #[qinvokable]
         fn install_update(self: Pin<&mut Backend>);
-
-        #[qsignal]
-        fn update_progress(self: Pin<&mut Backend>, line: &QString);
-
-        /// `error` is "" when it was installed.
-        #[qsignal]
-        fn update_finished(self: Pin<&mut Backend>, version: &QString, error: &QString);
-
-        #[qinvokable]
-        fn restart(self: Pin<&mut Backend>);
     }
 
     impl cxx_qt::Threading for Backend {}
 }
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
-/// Keeps the first automatic check from competing with startup.
+/// Keeps the check at each start from competing with it.
 const FIRST_CHECK: Duration = Duration::from_secs(60);
 
 /// An instance and its health checks.
@@ -279,6 +269,9 @@ pub struct BackendRust {
     instances: QString,
     theme_script: QString,
     file_script: QString,
+    update: QString,
+    update_status: QString,
+    update_log: QString,
     config_dir: PathBuf,
     settings: Settings,
     live: Vec<Live>,
@@ -298,6 +291,9 @@ impl Default for BackendRust {
             instances: instances_json(&live),
             theme_script: q(&theme::script(&settings.theme(), &config_dir)),
             file_script: q(include_str!("../../../resources/fs/fs-bridge.js")),
+            update: QString::default(),
+            update_status: QString::default(),
+            update_log: QString::default(),
             config_dir,
             settings,
             live,
@@ -386,7 +382,7 @@ impl qobject::Backend {
         if let Some(request) = LAUNCH.get().and_then(|launch| launch.request.clone()) {
             self.as_mut().handle_request(request);
         }
-        self.schedule_update_check();
+        self.schedule_update_checks();
     }
 
     /// Later launches, and signals to quit.
@@ -936,37 +932,43 @@ impl qobject::Backend {
 
     // ---- updates -----------------------------------------------------------
 
-    /// Once a day, counted from the last check, so that restarting the app
-    /// does not cause one.
-    fn schedule_update_check(self: Pin<&mut Self>) {
-        let last = self.settings.last_update_check();
-        let since = last.and_then(|last| SystemTime::now().duration_since(last).ok());
-        let wait = since.map_or(FIRST_CHECK, |since| {
-            DAY.saturating_sub(since).max(FIRST_CHECK)
-        });
+    /// At each start, so that the banner is back, and then once a day.
+    fn schedule_update_checks(&self) {
         let qt = self.qt_thread();
         thread::spawn(move || {
-            thread::sleep(wait);
-            let _ = qt.queue(|mut backend| {
-                if backend.settings.check_for_updates() {
-                    backend.as_mut().start_update_check(false);
+            thread::sleep(FIRST_CHECK);
+            let check = |backend: Pin<&mut Self>| {
+                if backend.settings.check_for_updates() && !backend.installing {
+                    backend.start_update_check(false, false);
                 }
-                backend.schedule_update_check();
-            });
+            };
+            while qt.queue(check).is_ok() {
+                thread::sleep(DAY);
+            }
         });
     }
 
-    fn check_for_updates(self: Pin<&mut Self>) {
-        self.start_update_check(true);
+    fn check_for_updates(self: Pin<&mut Self>, tell: bool) {
+        if !self.installing {
+            self.start_update_check(true, tell);
+        }
     }
 
-    fn start_update_check(mut self: Pin<&mut Self>, asked: bool) {
+    fn set_update_status(mut self: Pin<&mut Self>, status: &str) {
+        self.as_mut().rust_mut().update_status = q(status);
+        self.update_status_changed();
+    }
+
+    fn start_update_check(mut self: Pin<&mut Self>, asked: bool, tell: bool) {
         let mut rust = self.as_mut().rust_mut();
         rust.settings.set_last_update_check(SystemTime::now());
+        if asked {
+            self.as_mut().set_update_status("Checking...");
+        }
         let qt = self.qt_thread();
         thread::spawn(move || {
             let found = update::check(VERSION);
-            let _ = qt.queue(move |backend| backend.update_checked(found, asked));
+            let _ = qt.queue(move |backend| backend.update_checked(found, asked, tell));
         });
     }
 
@@ -974,28 +976,55 @@ impl qobject::Backend {
         mut self: Pin<&mut Self>,
         found: Result<Option<Release>, String>,
         asked: bool,
+        tell: bool,
     ) {
-        match found {
+        let (title, text) = match found {
             Ok(Some(release)) => {
                 let version = release.version.clone();
-                self.as_mut().rust_mut().release = Some(release);
-                if asked {
-                    self.show_update();
-                } else {
+                self.as_mut().offer(release);
+                if !asked {
                     self.announce_update(&version);
                 }
+                return;
             }
-            Ok(None) if asked => self.message(
-                &q("No updates"),
-                &q(&format!("SyncLens {VERSION} is the latest version.")),
+            // Nobody asked, so this is not news.
+            _ if !asked => return,
+            Ok(None) => (
+                "No updates",
+                format!("SyncLens {VERSION} is the latest version."),
             ),
-            Err(e) if asked => self.message(
-                &q("Update check failed"),
-                &q(&format!("Could not check for updates:\n{e}")),
+            Err(e) => (
+                "Update check failed",
+                format!("Could not check for updates: {e}"),
             ),
-            // An automatic check tries again tomorrow.
-            Ok(None) | Err(_) => {}
+        };
+        self.as_mut().set_update_status(&text);
+        if tell {
+            self.message(&q(title), &q(&text));
         }
+    }
+
+    /// Shows the banner.
+    fn offer(mut self: Pin<&mut Self>, release: Release) {
+        let (can_install, note) = match &self.installer.kind {
+            Ok(Kind::Arch) => (
+                true,
+                "Installing the Arch package asks for your password.".to_owned(),
+            ),
+            Ok(Kind::User) => (true, String::new()),
+            Err(reason) => (false, reason.clone()),
+        };
+        let update = json!({
+            "version": release.version, "url": release.url, "canInstall": can_install, "note": note,
+        });
+        let status = format!("SyncLens {} is available.", release.version);
+        let mut rust = self.as_mut().rust_mut();
+        rust.release = Some(release);
+        rust.update = q(&update.to_string());
+        rust.update_log = QString::default();
+        self.as_mut().update_changed();
+        self.as_mut().update_log_changed();
+        self.set_update_status(&status);
     }
 
     /// Once per release.
@@ -1006,88 +1035,59 @@ impl qobject::Backend {
         }
         let mut rust = self.as_mut().rust_mut();
         rust.settings.set_last_notified_version(version);
-        let click = if self.installer.kind.is_ok() {
-            "update"
-        } else {
-            "open the release page"
-        };
         let qt = self.qt_thread();
         desktop::notify(
             &format!("SyncLens {version} is available"),
-            &format!("You have {VERSION}. Click to {click}."),
+            &format!("You have {VERSION}. Click to see it in SyncLens."),
             ID,
-            move |_| {
-                let _ = qt.queue(|backend| match &backend.release {
-                    Some(release) if backend.installer.kind.is_err() => {
-                        let url = q(&release.url);
-                        backend.open_url_requested(&url);
-                    }
-                    _ => backend.show_update(),
-                });
+            move |token| {
+                let _ = qt.queue(move |backend| backend.show_default(token));
             },
         );
     }
 
-    fn show_update(self: Pin<&mut Self>) {
-        if self.installing {
-            return;
-        }
-        let Some(release) = self.release.clone() else {
-            return;
-        };
-        let (can_install, note) = match &self.installer.kind {
-            Ok(Kind::Arch) => (
-                true,
-                "Installing the Arch package asks for your password.".to_owned(),
-            ),
-            Ok(Kind::User) => (true, String::new()),
-            Err(reason) => (
-                false,
-                format!(
-                    "{reason} Or run the install script from a terminal:\n\ncurl -fsSL \
-                     https://github.com/uairhahs/SyncLens/releases/latest/download/install.sh | bash"
-                ),
-            ),
-        };
-        self.update_available(
-            &q(&release.version),
-            &q(&release.url),
-            can_install,
-            &q(&note),
-        );
+    fn set_installing(mut self: Pin<&mut Self>, installing: bool) {
+        self.as_mut().rust_mut().installing = installing;
+        self.installing_changed();
     }
 
     fn install_update(mut self: Pin<&mut Self>) {
         let Some(version) = self.release.as_ref().map(|r| r.version.clone()) else {
             return;
         };
-        if std::mem::replace(&mut self.as_mut().rust_mut().installing, true) {
+        if self.installing {
             return;
         }
+        self.as_mut().set_installing(true);
         let installer = self.installer.clone();
         let qt = self.qt_thread();
         thread::spawn(move || {
             let result = installer.install(&version, |line| {
                 let line = line.to_owned();
-                let _ = qt.queue(move |backend| backend.update_progress(&q(&line)));
+                let _ = qt.queue(move |backend| backend.set_update_status(&line));
             });
-            let _ = qt.queue(move |mut backend| {
-                backend.as_mut().rust_mut().installing = false;
-                let error = result.err().unwrap_or_default();
-                backend.update_finished(&q(&version), &q(&error));
-            });
+            let _ = qt.queue(move |backend| backend.update_finished(&version, result));
         });
     }
 
-    fn restart(self: Pin<&mut Self>) {
-        match self.installer.restart() {
-            Ok(()) => self.quit_requested(),
-            Err(e) => self.message(
-                &q("SyncLens"),
-                &q(&format!(
-                    "Could not restart: {e}\n\nQuit SyncLens and start it again."
-                )),
+    fn update_finished(mut self: Pin<&mut Self>, version: &str, result: Result<(), String>) {
+        self.as_mut().set_installing(false);
+        let restarted = result.map(|()| self.installer.restart());
+        let failure = match restarted {
+            Ok(Ok(())) => return self.quit_requested(),
+            Ok(Err(e)) => format!(
+                "SyncLens {version} is installed, but could not restart ({e}). Quit SyncLens and \
+                 start it again."
             ),
-        }
+            Err(log) => {
+                self.as_mut().rust_mut().update_log = q(&log);
+                self.as_mut().update_log_changed();
+                format!(
+                    "Update failed: {}",
+                    log.lines().next().unwrap_or("unknown error")
+                )
+            }
+        };
+        self.set_update_status(&failure);
     }
 }

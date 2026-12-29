@@ -12,7 +12,6 @@ ApplicationWindow {
     property var buttons: [qsTr("OK"), qsTr("Cancel")]
     // Leaves it open after a button, until dismiss().
     property bool stayOpen: false
-    property bool closable: true
     property int contentWidth: 440
     readonly property int fullHeight: body.implicitHeight + 40
 
@@ -30,7 +29,6 @@ ApplicationWindow {
     }
 
     function dismiss(): void {
-        closable = true;
         close();
     }
 
@@ -51,12 +49,9 @@ ApplicationWindow {
     // Resizing by the window manager replaces the binding above.
     onFullHeightChanged: height = fullHeight
 
-    onClosing: close => {
-        close.accepted = closable;
-        if (closable) {
-            count(-1);
-            destroy(200);
-        }
+    onClosing: {
+        count(-1);
+        destroy(200);
     }
 
     Component.onCompleted: count(1)

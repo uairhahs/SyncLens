@@ -20,7 +20,8 @@ QtObject {
         return `(function () {\n${request.responseText}\n${Backend.fileScript}\n})();`;
     }
 
-    property MessageWindow progress: null
+    // The release whose banner was closed.
+    property string dismissed: ""
     property ManageDialog manageDialog: null
 
     property ListModel model: ListModel {}
@@ -29,7 +30,10 @@ QtObject {
         model: app.model
         delegate: InstanceWindow {
             fileScript: app.fileScript
+            dismissed: app.dismissed
+            onDismissRequested: version => app.dismissed = version
             onManageRequested: app.manage(this)
+            onInstallRequested: app.confirmInstall()
         }
     }
 
@@ -107,6 +111,20 @@ QtObject {
         manageDialog.present();
     }
 
+    function confirmInstall(): void {
+        const update = JSON.parse(Backend.update);
+        const steps = qsTr("SyncLens downloads the new version, then restarts by itself. Your settings are kept.");
+        tell({
+            title: qsTr("Install Update"),
+            text: qsTr("Install SyncLens %1?").arg(update.version),
+            note: update.note === "" ? steps : `${steps}\n\n${update.note}`,
+            buttons: [qsTr("Install"), qsTr("Cancel")]
+        }).clicked.connect(button => {
+            if (button === 0)
+                Backend.installUpdate();
+        });
+    }
+
     Component.onCompleted: {
         syncModel();
         Backend.start();
@@ -149,59 +167,6 @@ QtObject {
             }).clicked.connect(button => {
                 if (button === 1)
                     Backend.removeEverywhere(path);
-            });
-        }
-
-        function onUpdateAvailable(version: string, url: string, canInstall: bool, note: string): void {
-            const buttons = [qsTr("Release Notes"), qsTr("Close")];
-            if (canInstall)
-                buttons.unshift(qsTr("Update Now"));
-            app.tell({
-                title: qsTr("Update available"),
-                text: qsTr("SyncLens %1 is available (you have %2).").arg(version).arg(Qt.application.version),
-                note: note,
-                buttons: buttons
-            }).clicked.connect(button => {
-                if (buttons[button] === qsTr("Release Notes")) {
-                    Qt.openUrlExternally(url);
-                } else if (canInstall && button === 0) {
-                    app.progress = app.tell({
-                        title: qsTr("Updating SyncLens"),
-                        text: qsTr("Updating SyncLens to %1...").arg(version),
-                        busy: true,
-                        buttons: []
-                    });
-                    Backend.installUpdate();
-                }
-            });
-        }
-
-        function onUpdateProgress(line: string): void {
-            if (app.progress)
-                app.progress.note = line;
-        }
-
-        function onUpdateFinished(version: string, error: string): void {
-            if (app.progress)
-                app.progress.dismiss();
-            app.progress = null;
-            if (error !== "") {
-                app.tell({
-                    title: qsTr("Update failed"),
-                    text: qsTr("SyncLens %1 was not installed.").arg(version),
-                    note: error.split("\n")[0],
-                    details: error.includes("\n") ? error : "",
-                    buttons: [qsTr("Close")]
-                });
-                return;
-            }
-            app.tell({
-                title: qsTr("Update installed"),
-                text: qsTr("SyncLens %1 is installed. Restart SyncLens to use it.").arg(version),
-                buttons: [qsTr("Restart Now"), qsTr("Later")]
-            }).clicked.connect(button => {
-                if (button === 0)
-                    Backend.restart();
             });
         }
     }

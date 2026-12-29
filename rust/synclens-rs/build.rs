@@ -10,6 +10,7 @@ fn main() {
         "qml/ManageDialog.qml",
         "qml/MessageWindow.qml",
         "qml/SettingsDialog.qml",
+        "qml/UpdateBanner.qml",
         "qml/UrlWarning.qml",
         "qml/WebPage.qml",
     ]))

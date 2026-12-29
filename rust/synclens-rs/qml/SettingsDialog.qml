@@ -8,6 +8,8 @@ DialogWindow {
     id: dialog
 
     required property string instanceId
+    signal installRequested
+
     readonly property bool valid: Backend.isValidUrl(url.text.trim())
 
     title: qsTr("SyncLens Settings")
@@ -98,12 +100,6 @@ DialogWindow {
         text: qsTr("Enable desktop notifications")
     }
 
-    CheckBox {
-        id: checkForUpdates
-
-        text: qsTr("Check for updates daily")
-    }
-
     RowLayout {
         Label {
             text: qsTr("WebUI theme:")
@@ -126,6 +122,46 @@ DialogWindow {
             ToolTip.visible: hovered
             ToolTip.delay: 700
             ToolTip.text: qsTr("Add your own themes here as .json files. user.css in the folder above is applied on top.")
+        }
+    }
+
+    MenuSeparator {
+        Layout.fillWidth: true
+    }
+
+    Label {
+        font.bold: true
+        text: qsTr("Updates")
+    }
+
+    CheckBox {
+        id: checkForUpdates
+
+        text: qsTr("Check for updates at start and daily")
+    }
+
+    RowLayout {
+        Button {
+            readonly property var update: Backend.update === "" ? null : JSON.parse(Backend.update)
+            readonly property bool installs: update !== null && update.canInstall
+
+            enabled: !Backend.installing
+            text: installs ? qsTr("&Install %1").arg(update.version) : qsTr("&Check for Updates")
+            onClicked: {
+                if (installs)
+                    dialog.installRequested();
+                else
+                    Backend.checkForUpdates(false);
+            }
+        }
+
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: Backend.updateStatus !== "" ? Backend.updateStatus : qsTr("Installed: %1").arg(Qt.application.version)
         }
     }
 }

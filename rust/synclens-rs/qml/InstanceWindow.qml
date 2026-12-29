@@ -11,6 +11,7 @@ ApplicationWindow {
     required property string name
     required property string url
     required property string fileScript
+    required property string dismissed
 
     property string health: "unknown"
     property string lastHealth: "unknown"
@@ -23,6 +24,8 @@ ApplicationWindow {
     property int dialogs: 0
 
     signal manageRequested
+    signal installRequested
+    signal dismissRequested(version: string)
 
     function present(): void {
         // show() alone leaves a minimised window in the taskbar.
@@ -191,7 +194,9 @@ ApplicationWindow {
     Component {
         id: settingsComponent
 
-        SettingsDialog {}
+        SettingsDialog {
+            onInstallRequested: window.installRequested()
+        }
     }
 
     Component {
@@ -268,7 +273,10 @@ ApplicationWindow {
 
             Action {
                 text: qsTr("Check for &Updates...")
-                onTriggered: Backend.checkForUpdates()
+                onTriggered: {
+                    window.dismissRequested("");
+                    Backend.checkForUpdates(true);
+                }
             }
 
             Action {
@@ -280,10 +288,42 @@ ApplicationWindow {
         }
     }
 
+    UpdateBanner {
+        id: banner
+
+        dismissed: window.dismissed
+        onDismissRequested: version => window.dismissRequested(version)
+        onInstallRequested: window.installRequested()
+        onDetailsRequested: detailsComponent.createObject(null, {
+            transientParent: window
+        }).present()
+        anchors {
+            top: parent.top
+            left: parent.left
+            right: parent.right
+        }
+    }
+
+    Component {
+        id: detailsComponent
+
+        MessageWindow {
+            title: qsTr("Update failed")
+            text: Backend.updateStatus
+            details: Backend.updateLog
+            buttons: [qsTr("Close")]
+        }
+    }
+
     Loader {
         id: page
 
-        anchors.fill: parent
+        anchors {
+            top: banner.bottom
+            left: parent.left
+            right: parent.right
+            bottom: parent.bottom
+        }
         active: false
         visible: window.health === "running" && !window.gaveUp
 

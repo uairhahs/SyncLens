@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn targets() {
         assert_eq!(
-            target("/usr/..").unwrap(),
+            target("/proc/..").unwrap(),
             Target::Folder("file:///".into())
         );
         let exe = std::env::current_exe().unwrap();
