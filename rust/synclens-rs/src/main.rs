@@ -2,6 +2,7 @@
 //! `synclens-core`.
 
 mod backend;
+mod icon;
 mod tray;
 mod webengine;
 
@@ -27,6 +28,7 @@ fn main() {
         app.set_application_version(&QString::from(env!("CARGO_PKG_VERSION")));
     }
     QGuiApplication::set_desktop_file_name(&QString::from("synclens-rs"));
+    icon::set_window_icon();
     if env::var_os("QT_QUICK_CONTROLS_STYLE").is_none() {
         // Follows the desktop's palette and ships with Qt itself.
         QQuickStyle::set_style(&QString::from("Fusion"));

@@ -8,6 +8,7 @@ fn main() {
     ]))
     .qt_module("Quick")
     .qt_module("WebEngineQuick")
-    .files(["src/backend.rs", "src/webengine.rs"])
+    .files(["src/backend.rs", "src/icon.rs", "src/webengine.rs"])
+    .qrc("icons.qrc")
     .build();
 }
