@@ -334,6 +334,8 @@ synclensctl raw getsyncfolders            # any API action, printed as JSON
 
 `remove` leaves the folder on other devices and its files in place unless you add `--all-devices` or `--delete-files`. Other devices drop a folder removed with `--all-devices` a few seconds later but keep its directory; `stale --root` lists those.
 
+With selective sync on, deleting a file on this device leaves it on the others. `files FOLDER PATH --unselect --all-devices` deletes it everywhere, even after it is gone here (asks first).
+
 The API is undocumented. [docs/api.md](docs/api.md) maps every action the WebUI's own code uses, with its parameters, whether it only reads, changes something or is dangerous, and the command that covers it; `synclensctl api ACTION` shows the same. A Resilio update can change the API. `raw` calls any action and warns about a name or parameter the WebUI never uses.
 
 When a call fails, `synclensctl` names the instance and URL it tried. If the connection to this computer is refused, it reads the running Resilio Sync's config to find the WebUI's real address and prints the `instances set-url` command that fixes the instance. If the login is refused, it says whether a login was saved for that URL and which instance on the same host has one. `set-url` moves the saved login only when the host stays the same, so a password never follows a URL to another machine; `--url` with `--instance` follows the same rule.

@@ -79,7 +79,7 @@ const QList<Action> &catalogue()
          "Select a file for download, or make it a placeholder (selective sync).",
          {pFolderId, {"path", req, "file or directory inside the folder"},
           {"selected", req, "true downloads it, false leaves a placeholder"},
-          {"removefromall", opt, "true removes it from every device"}}},
+          {"removefromall", opt, "true deletes it on every device, also when it is already gone here"}}},
         {"getsynclink", "folders", Kind::Write, "link", "Create a share link for a folder.",
          {pFolderId,
           {"permissions", opt, "2 read-only, 3 read-write, 4 owner"},

@@ -82,7 +82,7 @@ int main(int argc, char *argv[])
         {"days", "stale: days without a peer before it counts (default 30).", "n", "30"},
         {"root", "stale: also list directories under this server path that are not synced.", "dir"},
         {"delete-files", "remove: also delete the folder's files on this device."},
-        {"all-devices", "remove, files: act on every device of this identity."},
+        {"all-devices", "remove, files --unselect: act on every device (deletes the files there)."},
         {"key", "add: join the folder with this key (- reads it from standard input).", "key"},
         {"link", "add: join the folder from this share link (- reads standard input).", "link"},
         {"selective", "add, connect: selective sync (placeholders for unselected files)."},

@@ -6,7 +6,9 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QThread>
 
 ResilioClient::ResilioClient(const QString &guiUrl, const QString &username,
                              const QString &password, int timeoutMs)
@@ -102,11 +104,16 @@ QJsonDocument ResilioClient::call(const QString &action, const QUrlQuery &params
     QString scratch;
     QString &err = error ? *error : scratch;
 
-    // A token can expire while the client lives, so fetch a fresh one and
-    // retry once when the server rejects it. Only then: other errors may
+    // Fetch a fresh token and retry when the server rejects this one: it can
+    // expire while the client lives, and Resilio keeps only a few at a time,
+    // so clients running at once push out each other's. The random wait lets
+    // them take turns. Only a rejected token is retried: other errors may
     // come from an action that already did something.
-    for (int attempt = 0; attempt < 2; ++attempt)
+    constexpr int maxAttempts = 8;
+    for (int attempt = 0; attempt < maxAttempts; ++attempt)
     {
+        if (attempt > 1)
+            QThread::msleep(QRandomGenerator::global()->bounded(50, 200 * attempt));
         if (m_token.isEmpty() && !fetchToken(&err))
             return {};
 
@@ -132,7 +139,8 @@ QJsonDocument ResilioClient::call(const QString &action, const QUrlQuery &params
         {
             // A rejected token is HTTP 400 with this plain-text body; an
             // unknown action is a 400 with a JSON body.
-            if (status == 400 && body.trimmed() == "invalid request" && attempt == 0)
+            if (status == 400 && body.trimmed() == "invalid request" &&
+                attempt + 1 < maxAttempts)
             {
                 m_token.clear();
                 err.clear();

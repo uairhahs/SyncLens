@@ -604,10 +604,10 @@ int cmdSelective(Ctx &c)
     return 0;
 }
 
-// files FOLDER [PATH] [--select | --unselect] [--all-devices]
+// files FOLDER [PATH] [--select | --unselect [--all-devices]]
 int cmdFiles(Ctx &c)
 {
-    if (!needArgs(c, 1, 2, "files FOLDER [PATH] [--select | --unselect] [--all-devices]"))
+    if (!needArgs(c, 1, 2, "files FOLDER [PATH] [--select | --unselect [--all-devices]] [-y]"))
         return 1;
     QJsonObject f;
     if (!argFolder(c, &f) || !requireConnected(f))
@@ -617,12 +617,23 @@ int cmdFiles(Ctx &c)
     {
         if (path.isEmpty())
             return fail(QStringLiteral("--select and --unselect need a PATH inside the folder"));
+        const bool everywhere = c.has("all-devices");
+        if (everywhere && c.has("select"))
+            return fail(QStringLiteral("--all-devices goes with --unselect: it deletes the path on every device"));
+        if (everywhere &&
+            !confirm(c, QStringLiteral("Delete \"%1\" in \"%2\" from every device, this one included?")
+                            .arg(path, f.value("name").toString())))
+            return fail(QStringLiteral("not deleted"));
         Params params = {{"folderid", folderId(f)}, {"path", path}, {"selected", boolText(c.has("select"))}};
-        if (c.has("all-devices"))
+        if (everywhere)
             params.push_back({"removefromall", "true"});
         if (!call(c, "setfilemode", params))
             return 1;
-        out() << path << (c.has("select") ? " will be downloaded." : " is now a placeholder.") << Qt::endl;
+        out() << path
+              << (c.has("select") ? " will be downloaded."
+                  : everywhere    ? " is being deleted from every device."
+                                  : " is now a placeholder.")
+              << Qt::endl;
         return 0;
     }
     QJsonValue value;
