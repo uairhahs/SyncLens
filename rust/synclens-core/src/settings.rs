@@ -109,7 +109,10 @@ impl Settings {
     /// The user name saved for a login key (see [`crate::login::key`]).
     pub fn username(&self, key: &str) -> Option<String> {
         // Hashed because QSettings treats '/' in a key as a group separator.
-        let hash: String = Sha1::digest(key).iter().map(|b| format!("{b:02x}")).collect();
+        let hash: String = Sha1::digest(key)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         [format!("auth/{hash}/username"), "auth/username".to_owned()]
             .iter()
             .find_map(|key| self.string(key).filter(|name| !name.is_empty()))
@@ -132,7 +135,10 @@ fn parse_ini(text: &str) -> HashMap<String, Vec<String>> {
                 _ => unescape_key(name) + "/",
             };
         } else if let Some((key, value)) = line.split_once('=') {
-            values.insert(group.clone() + &unescape_key(key.trim()), parse_value(value));
+            values.insert(
+                group.clone() + &unescape_key(key.trim()),
+                parse_value(value),
+            );
         }
     }
     values
@@ -280,7 +286,9 @@ theme=catppuccin-mocha
 
     #[test]
     fn unknown_default_falls_back_to_the_first() {
-        let s = Settings::parse("[app]\ndefaultInstance=gone\n[instances]\norder=a\na\\url=http://a/\n");
+        let s = Settings::parse(
+            "[app]\ndefaultInstance=gone\n[instances]\norder=a\na\\url=http://a/\n",
+        );
         assert_eq!(s.default_instance().id, "a");
         assert_eq!(s.default_instance().name, "a");
     }

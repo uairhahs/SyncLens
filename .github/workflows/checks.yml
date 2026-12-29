@@ -171,10 +171,33 @@ jobs:
       - name: nix build
         run: nix build .#synclens --print-build-logs
 
+  rust:
+    # The Rust port in rust/, built beside the C++ app until parity.
+    name: Rust port (Nix, tests, clippy)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+
+      - name: Format
+        working-directory: rust
+        run: nix develop .. --command cargo fmt --check
+
+      - name: Clippy
+        working-directory: rust
+        run: nix develop .. --command cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      # Runs cargo test as well.
+      - name: nix build
+        run: nix build .#synclens-rs --print-build-logs
+
   gate:
     name: Build gate
     if: always()
-    needs: [lint, arch, debian, nix]
+    needs: [lint, arch, debian, nix, rust]
     runs-on: ubuntu-latest
     steps:
       - name: Require every check to succeed

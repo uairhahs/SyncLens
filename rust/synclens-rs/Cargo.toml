@@ -12,6 +12,8 @@ publish.workspace = true
 cxx.workspace = true
 cxx-qt.workspace = true
 cxx-qt-lib.workspace = true
+ksni = { version = "0.4.0", features = ["blocking"] }
+synclens-core.workspace = true
 
 [build-dependencies]
 cxx-qt-build.workspace = true

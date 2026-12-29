@@ -161,10 +161,7 @@ mod tests {
         let monitor = Monitor::start(url, Duration::from_millis(20), move |state| {
             tx.send(state).unwrap();
         });
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Ok(Health::Running)
-        );
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Health::Running));
         monitor.probe_now();
         assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
     }

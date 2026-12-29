@@ -21,6 +21,7 @@ Commit subjects follow the existing style: `feat:`, `fix:`, `style:`, `docs:`, `
 | Build (Arch, latest Qt) and package            | `makepkg` builds the Arch package from the checkout, then `namcap` reviews it                                                                         |
 | Build (Debian 13, Qt 6.8) and per-user install | Builds the per-user tarball against Qt 6.8, the oldest supported, in a Debian 13 container, and installs, updates and uninstalls it with `install.sh` |
 | Build (Nix flake)                              | `nix build .#synclens`                                                                                                                                |
+| Rust port (Nix, tests, clippy)                 | `cargo fmt --check` and `cargo clippy` in `rust/`, then `nix build .#synclens-rs`, which also runs `cargo test`                                       |
 | Build gate                                     | Passes only if every job above passed. This is the one required check on `main`                                                                       |
 
 To run the same checks locally:

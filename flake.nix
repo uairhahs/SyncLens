@@ -15,6 +15,8 @@
         in
         {
           inherit synclens;
+          # The Rust port, until it reaches parity and replaces the C++ app.
+          synclens-rs = pkgs.callPackage ./nix/package-rs.nix { };
           default = synclens;
         });
 

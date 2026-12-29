@@ -75,7 +75,10 @@ mod tests {
             key(ui, "https://other.example:8443/a?b#c"),
             "https://other.example:8443"
         );
-        assert_eq!(key(ui, "http://127.0.0.1:9999/gui/"), "http://127.0.0.1:9999");
+        assert_eq!(
+            key(ui, "http://127.0.0.1:9999/gui/"),
+            "http://127.0.0.1:9999"
+        );
     }
 
     #[test]

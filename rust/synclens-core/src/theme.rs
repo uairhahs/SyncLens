@@ -105,7 +105,11 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.join("themes/dracula.json"), "{}").unwrap();
-        fs::write(dir.join("user.css"), "a::after { content: \"</script>\n\" }").unwrap();
+        fs::write(
+            dir.join("user.css"),
+            "a::after { content: \"</script>\n\" }",
+        )
+        .unwrap();
         let nord = call("nord", &dir);
         let broken = call("dracula", &dir);
         fs::remove_dir_all(&dir).unwrap();
