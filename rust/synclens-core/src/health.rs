@@ -1,13 +1,13 @@
 //! Watches whether the WebUI answers.
 
 use std::io;
-use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Duration;
 
 use ureq::Agent;
-use ureq::tls::{RootCerts, TlsConfig};
+
+use crate::http::agent;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -40,26 +40,9 @@ fn classify(result: Result<u16, ureq::Error>) -> Health {
     }
 }
 
-fn agent() -> Agent {
-    let tls = TlsConfig::builder()
-        .root_certs(RootCerts::PlatformVerifier)
-        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
-        .build();
-    Agent::config_builder()
-        .http_status_as_error(false)
-        .timeout_global(Some(TIMEOUT))
-        .proxy(None)
-        // Never reuse a connection: one opened while DNS pointed elsewhere
-        // (before a VPN came up, say) would be probed forever.
-        .max_idle_connections(0)
-        .tls_config(tls)
-        .build()
-        .new_agent()
-}
-
 /// Asks the WebUI once.
 pub fn probe(url: &str) -> Health {
-    probe_with(&agent(), url)
+    probe_with(&agent(TIMEOUT), url)
 }
 
 fn probe_with(agent: &Agent, url: &str) -> Health {
@@ -80,7 +63,7 @@ impl Monitor {
     ) -> Self {
         let (wake, woken) = mpsc::channel();
         thread::spawn(move || {
-            let agent = agent();
+            let agent = agent(TIMEOUT);
             let mut last = Health::Unknown;
             loop {
                 let now = probe_with(&agent, &url);

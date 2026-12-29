@@ -26,6 +26,8 @@ pkgver="$(sed -n 's/^pkgver=//p' packaging/PKGBUILD)"
 check packaging/PKGBUILD "${pkgver}" pkgver
 nixver="$(sed -n 's/^ *version = "\(.*\)";/\1/p' nix/package.nix)"
 check nix/package.nix "${nixver}" version
+rsver="$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml)"
+check rust/Cargo.toml "${rsver}" version
 refs="$(grep -o 'SyncLens/v[0-9.]*[0-9]' README.md || true)"
 while read -r ref; do
 	[[ -n ${ref} ]] || continue

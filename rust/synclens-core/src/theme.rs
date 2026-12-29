@@ -4,9 +4,13 @@
 //! ones are compiled in; `themes/*.json` in the config folder adds to them or
 //! replaces one with the same id, and `user.css` there applies on top.
 
-use std::fs;
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use std::{fs, io, thread};
 
+use inotify::{Inotify, WatchMask};
+use serde::Serialize;
 use serde_json::Value;
 
 const ENGINE: &str = include_str!("../../../resources/theme/theme-engine.js");
@@ -47,7 +51,7 @@ fn load(id: &str, config_dir: &Path) -> Option<Value> {
     if id.is_empty() || id.contains(['/', '\\']) {
         return None;
     }
-    let path = config_dir.join("themes").join(format!("{id}.json"));
+    let path = themes_dir(config_dir).join(format!("{id}.json"));
     let (source, json) = match fs::read_to_string(&path) {
         Ok(json) => (path.display().to_string(), json),
         Err(_) => {
@@ -58,6 +62,75 @@ fn load(id: &str, config_dir: &Path) -> Option<Value> {
     parse(&json)
         .inspect_err(|e| eprintln!("SyncLens: theme {source}: {e}"))
         .ok()
+}
+
+/// A theme to choose from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ThemeInfo {
+    pub id: String,
+    pub name: String,
+    /// From the config folder rather than bundled.
+    pub user: bool,
+}
+
+pub fn themes_dir(config_dir: &Path) -> PathBuf {
+    config_dir.join("themes")
+}
+
+/// Every usable theme, by name.
+pub fn available(config_dir: &Path) -> Vec<ThemeInfo> {
+    let mut user = BTreeMap::new();
+    for entry in fs::read_dir(themes_dir(config_dir))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "json")
+            && let Some(id) = path.file_stem().and_then(|s| s.to_str())
+        {
+            user.insert(id.to_owned(), true);
+        }
+    }
+    for (id, _) in BUNDLED {
+        user.entry((*id).to_owned()).or_insert(false);
+    }
+    let mut themes: Vec<_> = user
+        .into_iter()
+        .filter_map(|(id, user)| {
+            let theme = load(&id, config_dir)?;
+            let name = theme["name"].as_str().unwrap_or(&id).to_owned();
+            Some(ThemeInfo { id, name, user })
+        })
+        .collect();
+    themes.sort_by_key(|theme| theme.name.to_lowercase());
+    themes
+}
+
+/// Calls `changed` from a background thread after files in the config folder
+/// or its themes folder change.
+pub fn watch(config_dir: &Path, changed: impl Fn() + Send + 'static) -> io::Result<()> {
+    let mask = WatchMask::CLOSE_WRITE | WatchMask::CREATE | WatchMask::DELETE | WatchMask::MOVE;
+    let mut inotify = Inotify::init()?;
+    // Folders, not files: editors often replace a file rather than write it.
+    inotify.watches().add(config_dir, mask)?;
+    let themes = themes_dir(config_dir);
+    let _ = inotify.watches().add(&themes, mask);
+    thread::spawn(move || {
+        let mut buffer = [0; 4096];
+        while inotify.read_events_blocking(&mut buffer).is_ok() {
+            // A save often arrives as several events: react once.
+            thread::sleep(Duration::from_millis(300));
+            while inotify
+                .read_events(&mut buffer)
+                .is_ok_and(|mut e| e.next().is_some())
+            {}
+            // The themes folder may be new. Adding it again changes nothing.
+            let _ = inotify.watches().add(&themes, mask);
+            changed();
+        }
+    });
+    Ok(())
 }
 
 /// The script for a theme id; an empty or unusable one means Resilio's own
@@ -116,5 +189,24 @@ mod tests {
         assert!(nord.contains("\"Mine\"") && nord.contains(r#"\"</script>\n\""#));
         // A broken user theme does not fall back to the bundled one.
         assert!(broken.starts_with("window.__synclensTheme.apply(null,"));
+    }
+
+    #[test]
+    fn lists_and_watches() {
+        let dir = std::env::temp_dir().join(format!("synclens-watch-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        watch(&dir, move || tx.send(()).unwrap()).unwrap();
+        fs::create_dir(dir.join("themes")).unwrap();
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let mine = r##"{"name":"A mine","greys":["#000","#fff"],"accents":["#f00"]}"##;
+        fs::write(dir.join("themes/mine.json"), mine).unwrap();
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        fs::write(dir.join("themes/broken.json"), "{").unwrap();
+        let themes = available(&dir);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(themes.len(), BUNDLED.len() + 1);
+        assert_eq!(themes[0].id, "mine");
+        assert!(themes[0].user && !themes[1].user);
     }
 }

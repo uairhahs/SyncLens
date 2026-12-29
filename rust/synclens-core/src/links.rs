@@ -40,6 +40,13 @@ pub fn navigation(instance: &str, url: &str, main_frame: bool, clicked: bool) ->
     }
 }
 
+/// Whether it is a full `http:` or `https:` address, as an instance needs.
+pub fn is_web(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https") && url.host_str().is_some_and(|h| !h.is_empty())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,5 +77,20 @@ mod tests {
         assert_eq!(go("mailto:a@b.c", false, false), LinkAction::OpenExternally);
         assert_eq!(go("file:///etc/passwd", true, true), LinkAction::Drop);
         assert_eq!(go("javascript:alert(1)", true, true), LinkAction::Drop);
+    }
+
+    #[test]
+    fn web_addresses() {
+        assert!(is_web("http://127.0.0.1:8888/gui/") && is_web("https://sync.example.org"));
+        for url in [
+            "",
+            "127.0.0.1:8888",
+            "ftp://x/",
+            "file:///x",
+            "http://",
+            "x y",
+        ] {
+            assert!(!is_web(url), "{url}");
+        }
     }
 }

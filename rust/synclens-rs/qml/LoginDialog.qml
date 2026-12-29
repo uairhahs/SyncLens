@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import io.synclens.app
 
 // Asks for a login once for all waiting requests to the same server.
 Dialog {
@@ -25,7 +26,8 @@ Dialog {
         if (requests.length === 0)
             return;
         key = requests[0].key;
-        host = requests[0].request.url.toString();
+        host = new URL(requests[0].request.url.toString()).host;
+        username.text = Backend.savedUsername(key);
         password.clear();
         open();
         (username.text === "" ? username : password).forceActiveFocus();
@@ -47,6 +49,7 @@ Dialog {
     onAccepted: {
         for (const entry of take(entry => entry.key === key))
             entry.request.dialogAccept(username.text, password.text);
+        Backend.rememberLogin(key, username.text, password.text, remember.checked);
         Qt.callLater(showNext);
     }
     onRejected: {
@@ -74,7 +77,7 @@ Dialog {
         Label {
             Layout.fillWidth: true
             elide: Text.ElideRight
-            text: dialog.host
+            text: qsTr("Connecting to %1").arg(dialog.host)
         }
 
         TextField {
@@ -92,6 +95,13 @@ Dialog {
             placeholderText: qsTr("Password")
             echoMode: TextInput.Password
             onAccepted: dialog.accept()
+        }
+
+        CheckBox {
+            id: remember
+
+            checked: true
+            text: qsTr("Remember password")
         }
     }
 }

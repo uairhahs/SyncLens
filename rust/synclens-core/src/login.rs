@@ -35,13 +35,7 @@ pub fn load(settings: &Settings, key: &str) -> Result<Option<Login>, String> {
     let Some(username) = settings.username(key) else {
         return Ok(None);
     };
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
-    let password = runtime
-        .block_on(password(key))
-        .map_err(|e| format!("keyring: {e}"))?;
+    let password = run(password(key))?;
     Ok(password.map(|password| Login { username, password }))
 }
 
@@ -53,6 +47,39 @@ async fn password(key: &str) -> oo7::Result<Option<String>> {
         return Ok(None);
     };
     unlocked_secret(item).await.map(Some)
+}
+
+fn label(key: &str) -> String {
+    format!("SyncLens WebUI credentials ({key})")
+}
+
+/// Saves a password for a [`key`]; the user name goes in the settings
+/// ([`Settings::set_username`]). Blocks like [`load`].
+pub fn save(key: &str, password: &str) -> Result<(), String> {
+    run(async {
+        let keyring = Keyring::new().await?;
+        keyring.unlock().await?;
+        let attributes = [("url", key), (XDG_SCHEMA_ATTRIBUTE, SCHEMA)];
+        keyring
+            .create_item(&label(key), &attributes, password, true)
+            .await
+    })
+}
+
+/// Forgets the password for a [`key`]. Blocks like [`load`].
+pub fn clear(key: &str) -> Result<(), String> {
+    run(async {
+        let keyring = Keyring::new().await?;
+        let attributes = [("url", key), (XDG_SCHEMA_ATTRIBUTE, SCHEMA)];
+        for item in keyring.search_items(&attributes).await? {
+            item.delete().await?;
+        }
+        Ok(())
+    })
+}
+
+fn run<T>(work: impl Future<Output = oo7::Result<T>>) -> Result<T, String> {
+    crate::block_on(work).map_err(|e| format!("keyring: {e}"))
 }
 
 async fn unlocked_secret(item: &Item) -> oo7::Result<String> {

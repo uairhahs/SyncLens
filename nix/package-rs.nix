@@ -48,6 +48,8 @@ rustPlatform.buildRustPackage {
   '';
 
   postInstall = ''
+    # The C++ package has a synclensctl too, until the port replaces it.
+    mv $out/bin/synclensctl $out/bin/synclensctl-rs
     install -Dm644 resources/synclens-rs.desktop -t $out/share/applications
     install -Dm644 resources/icons/synclens.svg -t $out/share/icons/hicolor/scalable/apps
     install -Dm644 resources/icons/synclens-tray-*.svg -t $out/share/icons/hicolor/scalable/status
