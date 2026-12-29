@@ -1,0 +1,16 @@
+[package]
+name = "synclensctl"
+description = "Command-line access to Resilio Sync through its WebUI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+rustix = { version = "1", features = ["termios"] }
+serde = "1"
+serde_json = "1"
+synclens-core.workspace = true

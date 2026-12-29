@@ -1,8 +1,0 @@
-[Desktop Entry]
-Name=SyncLens (Rust preview)
-Comment=Unofficial Qt wrapper for the Resilio Sync WebUI
-Exec=synclens-rs
-Icon=synclens
-Type=Application
-Categories=Network;FileTransfer;
-StartupNotify=false

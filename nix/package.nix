@@ -1,39 +1,54 @@
 {
   lib,
-  stdenv,
-  cmake,
-  ninja,
-  pkg-config,
-  wrapQtAppsHook,
-  qtbase,
-  qtwebengine,
-  qtwebchannel,
-  qtsvg,
-  libsecret,
+  rustPlatform,
+  qt6,
+  libGL,
 }:
 
-stdenv.mkDerivation {
-  pname = "synclens";
-  version = "0.4.0";
-
-  src = lib.cleanSource ../.;
-
-  nativeBuildInputs = [
-    cmake
-    ninja
-    pkg-config
-    wrapQtAppsHook
-  ];
-
-  buildInputs = [
-    qtbase
-    qtwebengine
-    qtwebchannel
+let
+  modules = with qt6; [
+    qtdeclarative
+    qtpositioning
     qtsvg
-    libsecret
+    qtwayland
+    qtwebchannel
+    qtwebengine
   ];
+in
+rustPlatform.buildRustPackage {
+  pname = "synclens";
+  version = (lib.importTOML ../Cargo.toml).workspace.package.version;
 
-  cmakeFlags = [ "-DCMAKE_BUILD_TYPE=Release" ];
+  src = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../Cargo.lock
+      ../Cargo.toml
+      ../LICENSE
+      ../crates
+      ../resources
+      ../scripts/install-files.sh
+    ];
+  };
+
+  cargoLock.lockFile = ../Cargo.lock;
+
+  nativeBuildInputs = [ qt6.wrapQtAppsHook ];
+  buildInputs = [
+    qt6.qtbase
+    libGL
+  ]
+  ++ modules;
+
+  # One prefix with every module, since CXX-Qt asks qmake where Qt is. Set
+  # here because qtbase's setup hook points QMAKE at qtbase alone.
+  preBuild = ''
+    export QMAKE=${qt6.env "synclens-qt" modules}/bin/qmake
+  '';
+
+  postInstall = ''
+    BIN_DIR= bash scripts/install-files.sh $out
+  '';
 
   meta = {
     description = "Unofficial Qt desktop wrapper for the Resilio Sync WebUI";

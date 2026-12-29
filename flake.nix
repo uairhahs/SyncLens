@@ -11,16 +11,14 @@
       packages = forAllSystems (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          synclens = pkgs.qt6Packages.callPackage ./nix/package.nix { };
+          synclens = pkgs.callPackage ./nix/package.nix { };
         in
         {
           inherit synclens;
-          # The Rust port, until it reaches parity and replaces the C++ app.
-          synclens-rs = pkgs.callPackage ./nix/package-rs.nix { };
           default = synclens;
         });
 
-      # Toolchain and Qt for the Rust port: nix develop, then cargo in rust/.
+      # Toolchain and Qt for development: nix develop, then cargo.
       devShells = forAllSystems (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
@@ -49,7 +47,7 @@
         });
 
       overlays.default = final: _prev: {
-        synclens = final.qt6Packages.callPackage ./nix/package.nix { };
+        synclens = final.callPackage ./nix/package.nix { };
       };
     };
 }

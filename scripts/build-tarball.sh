@@ -25,9 +25,9 @@ out="${2:-${PWD}/dist}"
 mkdir -p "${out}"
 out="$(cd "${out}" && pwd)"
 
-version="$(sed -n 's/^project(SyncLens VERSION \([0-9.]*\).*/\1/p' "${src}/CMakeLists.txt")"
+version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "${src}/Cargo.toml")" || true
 [[ -n ${version} ]] || {
-	echo "error: no version in ${src}/CMakeLists.txt" >&2
+	echo "error: no version in ${src}/Cargo.toml" >&2
 	exit 1
 }
 machine="$(uname -m)"
@@ -37,18 +37,23 @@ work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 stage="${work}/${name}"
 
-generator=()
-if command -v ninja >/dev/null; then generator=(-G Ninja); fi
-cmake -S "${src}" -B "${work}/build" "${generator[@]}" -DCMAKE_BUILD_TYPE=Release
-cmake --build "${work}/build"
-cmake --install "${work}/build" --prefix "${stage}" --strip
+# Access Qt's data symbols through the GOT instead of copying them into the
+# executable. Arch and its derivatives build Qt with no_direct_extern_access,
+# and the loader refuses (exit 127) an executable with copy relocations against
+# such a Qt. Debian's Qt does not ask for this flag, so add it here for the
+# tarball to run on both.
+export CXXFLAGS="${CXXFLAGS-} -mno-direct-extern-access"
+export QMAKE="${QMAKE:-$(command -v qmake6)}"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${work}/build}"
+cargo build --release --locked --manifest-path "${src}/Cargo.toml"
+"${src}/scripts/install-files.sh" / "${stage}" >/dev/null
+strip "${stage}/bin/synclens" "${stage}/bin/synclensctl"
 
 # systemd looks for per-user units in $XDG_DATA_HOME/systemd/user, not lib/.
 mkdir -p "${stage}/share/systemd/user"
 mv "${stage}/lib/systemd/user/synclens.service" "${stage}/share/systemd/user/"
 rm -rf "${stage:?}/lib"
 
-install -Dm644 "${src}/LICENSE" "${stage}/share/licenses/synclens/LICENSE"
 echo "${version}" >"${stage}/VERSION"
 
 tar -C "${work}" -czf "${out}/${name}.tar.gz" "${name}"

@@ -12,11 +12,15 @@ runs:
       id: key
       shell: bash
       env:
-        # curl and ca-certificates are for install.sh; patchelf for the
+        # Debian's own Rust is too old, hence rustup. The qml6 packages, curl
+        # and ca-certificates are for install.sh; patchelf for the
         # missing-library test.
         PACKAGES: >-
-          cmake ninja-build pkg-config g++ qt6-base-dev qt6-webengine-dev qt6-webchannel-dev
-          qt6-svg-dev libgl-dev libsecret-1-dev patchelf curl ca-certificates
+          pkg-config g++ lld rustup qt6-base-dev qt6-declarative-dev qt6-webengine-dev
+          qt6-webchannel-dev libgl-dev patchelf curl ca-certificates
+          qml6-module-qtwebengine qml6-module-qtwebchannel qml6-module-qtquick-controls
+          qml6-module-qtquick-dialogs qml6-module-qtquick-layouts qml6-module-qtquick-window
+          qml6-module-qtqml-models qt6-svg-plugins
       run: |
         . /etc/os-release
         echo "packages=${PACKAGES}" >>"${GITHUB_OUTPUT}"
@@ -42,3 +46,7 @@ runs:
         # shellcheck disable=SC2086 # PACKAGES is a word list
         apt-get install -y --no-install-recommends \
           -o Dir::Cache::Archives=/var/cache/apt-archives ${PACKAGES}
+
+    - name: Install Rust
+      shell: bash
+      run: rustup default stable

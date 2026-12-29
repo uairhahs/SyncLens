@@ -1,10 +1,8 @@
-build/
-*.user
-.cmake/
-CMakeCache.txt
-CMakeFiles/
-cmake_install.cmake
-Makefile
+# CMake output from before the Rust version
+/build/
+
+/target/
+/crates/synclens/.qmlls.ini
 # local workspace
 .local
 .codebase-memory
@@ -33,7 +31,3 @@ packaging/*.log
 
 # local-only tooling (README screenshot generator)
 /.github/scripts/
-
-# Rust port build output
-/rust/target/
-/rust/synclens-rs/.qmlls.ini

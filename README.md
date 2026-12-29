@@ -38,11 +38,11 @@ SyncLens wraps the Resilio Sync WebUI without replacing or reimplementing anythi
 - **One tray icon**: left-click opens the default instance; right-click lists every instance with a coloured status dot, plus Quit
 - **Health monitor**: detects when Resilio is stopped or unreachable and shows a clear offline page
 - **Reconnect and recovery**: **Menu > Reconnect** starts a fresh WebUI renderer, and SyncLens does this on its own after an outage or renderer crash
-- **Credential storage**: passwords kept per instance in GNOME Keyring or KWallet via libsecret (when available)
+- **Credential storage**: passwords kept per instance in GNOME Keyring or KWallet (when available)
 - **Session persistence**: stays signed in across restarts using a persistent browser profile per instance
 - **WebUI themes**: Catppuccin and other bundled palettes, custom themes and a user stylesheet (see [Themes](#themes))
 - **Icon themes**: your icon theme can restyle the app and tray icons (see [Icon themes](#icon-themes))
-- **Update checks**: a daily check against GitHub releases, plus **Help > Check for Updates**
+- **In-app updates**: checks GitHub releases at start and once a day, and installs a new one from a banner in the window
 - **Start minimized and launch on login**: start straight to the tray, via an XDG autostart entry or the optional systemd user service
 - **One copy at a time**: launching SyncLens while it runs, from the menu, autostart or the service, shows the running window instead of starting a second copy
 - **Window geometry**: remembers each instance window's size and position
@@ -68,12 +68,12 @@ Install the latest release, or update to it:
 curl -fsSL https://raw.githubusercontent.com/uairhahs/SyncLens/main/scripts/install.sh | bash
 ```
 
-To update, use **Help > Check for Updates** (or click the update notification) and choose **Update Now**: SyncLens runs the new release's install script for you, asking for your password through polkit for the Arch package, then offers to restart on the new version. Every release's notes also start with the install command, and each release carries its own `install.sh`.
+To update, choose **Install** in the banner SyncLens shows when there is a new release, or in **Menu > Settings**. SyncLens asks once, runs the new release's install script for you (the Arch package asks for your password through polkit), then restarts on the new version. Every release's notes also start with the install command, and each release carries its own `install.sh`.
 
 You can also run the same command again whenever SyncLens tells you a new version is out. If SyncLens is running, the script restarts it on the new version (through `systemctl --user` if you use the service). From a clone, run `scripts/install.sh` instead. The script reads the latest [release](https://github.com/uairhahs/SyncLens/releases)'s `manifest.json`, checks the download against the SHA-256 listed there, and installs it one of two ways:
 
 - **On Arch** it installs the Arch package with `sudo pacman -U`, so pacman tracks the files and dependencies. If SyncLens was previously installed with `cmake --install`, the package takes over those files.
-- **On other distributions**, or with `--user` on Arch, it installs into `~/.local` for your user only, with no root. This needs your distribution's Qt 6.8 or later with QtWebEngine and QtSvg, plus libsecret; the script checks they are present before installing. For example, on Debian 13 or Ubuntu 25.10 or later: `sudo apt install libqt6webenginewidgets6 libqt6svg6 libsecret-1-0`.
+- **On other distributions**, or with `--user` on Arch, it installs into `~/.local` for your user only, with no root. This needs your distribution's Qt 6.8 or later with QtWebEngine and QtSvg; the script checks they are present before installing, and names the packages if not. On Debian 13 or Ubuntu 25.10 or later: `sudo apt install qml6-module-qtwebengine qml6-module-qtwebchannel qml6-module-qtquick-controls qml6-module-qtquick-dialogs qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtqml-models qt6-svg-plugins`. Versions before 0.4.0 needed other packages, so install these before updating from one.
 
 | Option             | Effect                                        |
 | ------------------ | --------------------------------------------- |
@@ -124,10 +124,11 @@ The `nix` command needs the `nix-command` and `flakes` experimental features ena
 
 ### From source
 
-Install the build dependencies. On Debian 13 or Ubuntu 25.10 or later:
+SyncLens is written in Rust, with its windows in QML. It needs Rust 1.95 or later, which [rustup](https://rustup.rs) provides, and Qt's development files. On Debian 13 or Ubuntu 25.10 or later, besides the packages listed [above](#install-script-arch-and-other-distributions):
 
 ```bash
-sudo apt install cmake ninja-build pkg-config qt6-base-dev qt6-webengine-dev qt6-webchannel-dev qt6-svg-dev libgl-dev libsecret-1-dev
+sudo apt install pkg-config g++ lld rustup qt6-base-dev qt6-declarative-dev qt6-webengine-dev qt6-webchannel-dev libgl-dev
+rustup default stable
 ```
 
 Then build and install:
@@ -135,18 +136,18 @@ Then build and install:
 ```bash
 git clone https://github.com/uairhahs/SyncLens.git
 cd SyncLens
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
-cmake --build build
-./build/synclens            # optional: try it without installing
-sudo cmake --install build
+export QMAKE="$(command -v qmake6)"
+cargo build --release
+./target/release/synclens   # optional: try it without installing
+sudo scripts/install-files.sh /usr | tee target/installed-files.txt
 ```
 
-This installs the `synclens` and `synclensctl` binaries, desktop entry, app icon, systemd user service, file manager actions and the `.rsls` placeholder file type. Omit `-DCMAKE_INSTALL_PREFIX=/usr` to install under `/usr/local` instead. Files installed this way are not tracked by your package manager, so refresh the file type cache yourself: `sudo update-mime-database /usr/share/mime` (or `/usr/local/share/mime`).
+This installs the `synclens` and `synclensctl` binaries, desktop entry, app icon, systemd user service, file manager actions and the `.rsls` placeholder file type. Leave out `/usr` to install under `/usr/local` instead. Files installed this way are not tracked by your package manager, so refresh the file type cache yourself: `sudo update-mime-database /usr/share/mime` (or `/usr/local/share/mime`).
 
-- **Update:** `git pull`, then run the `cmake --build` and `sudo cmake --install` lines again.
-- **Uninstall:** `sudo xargs rm < build/install_manifest.txt`.
+- **Update:** `git pull`, then run the `cargo build` and `install-files.sh` lines again.
+- **Uninstall:** `sudo xargs rm < target/installed-files.txt`.
 
-**libsecret is optional** (`libsecret-1-dev` on Debian/Ubuntu, `libsecret` on Arch). Install it before configuring to enable secure password storage via GNOME Keyring or KWallet. Without it, only your username is remembered between sessions.
+**Saved passwords** need a running keyring, such as GNOME Keyring or KWallet. Without one, only your username is remembered between sessions.
 
 ---
 
@@ -236,7 +237,7 @@ Open **Menu > Settings** to configure:
 - **Launch on login**: writes `~/.config/autostart/synclens.desktop` so your desktop environment starts SyncLens automatically; uncheck to remove it. Installed with Nix, the entry runs the `synclens` on your `PATH`, so it keeps working after an update; SyncLens repairs an entry an older version wrote the next time it starts
 - **Desktop notifications**: toggle wrapper notifications on or off
 - **WebUI theme**: recolour the WebUI (see [Themes](#themes))
-- **Check for updates daily**: ask GitHub once a day whether a newer release exists, and notify once per new version. **Help > Check for Updates** checks on demand
+- **Check for updates at start and daily**: ask GitHub whether a newer release exists, show a banner and notify once per new version. **Check for Updates** here, or in the **Help** menu, checks on demand
 
 **Menu > Reconnect** (F5) reloads the WebUI in a fresh renderer. SyncLens does this on its own when the WebUI comes back after an outage or the renderer crashes.
 

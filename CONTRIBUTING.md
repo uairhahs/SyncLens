@@ -20,8 +20,7 @@ Commit subjects follow the existing style: `feat:`, `fix:`, `style:`, `docs:`, `
 | Lint                                           | `trunk check --ci` on the files the change touches (same linters as locally), and that version numbers agree                                          |
 | Build (Arch, latest Qt) and package            | `makepkg` builds the Arch package from the checkout, then `namcap` reviews it                                                                         |
 | Build (Debian 13, Qt 6.8) and per-user install | Builds the per-user tarball against Qt 6.8, the oldest supported, in a Debian 13 container, and installs, updates and uninstalls it with `install.sh` |
-| Build (Nix flake)                              | `nix build .#synclens`                                                                                                                                |
-| Rust port (Nix, tests, clippy)                 | `cargo fmt --check` and `cargo clippy` in `rust/`, then `nix build .#synclens-rs`, which also runs `cargo test`                                       |
+| Build (Nix flake), tests and clippy            | `cargo fmt --check` and `cargo clippy`, then `nix build .#synclens`, which also runs `cargo test`                                                     |
 | Build gate                                     | Passes only if every job above passed. This is the one required check on `main`                                                                       |
 
 To run the same checks locally:
@@ -29,14 +28,30 @@ To run the same checks locally:
 ```bash
 trunk check                 # lint changed files (add --all for everything)
 scripts/check-version.sh    # version numbers agree
-cmake -B build && cmake --build build
+cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings
+cargo test
 (cd packaging && makepkg -f) # build the Arch package without installing it
 scripts/build-tarball.sh     # build the per-user tarball into ./dist
 ```
 
+## The code
+
+`nix develop` gives a shell with Rust and Qt; then `cargo run -p synclens` starts the app and `cargo run -p synclensctl -- status` the command line tool.
+
+| Crate                  | Contents                                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `crates/synclens-core` | Settings, health checks, saved logins, themes, link rules, updates, the desktop's D-Bus services and the WebUI's API. No Qt, so `cargo test` is all it needs |
+| `crates/synclens`      | The windows and dialogs (QML), the tray icon, and the bridge between them and the core                                                                       |
+| `crates/synclensctl`   | The command line tool                                                                                                                                        |
+
+- `cargo test -p synclens-core -- --ignored` also looks up this machine's real saved login.
+- CXX-Qt is pinned to an exact version because its API still changes between releases.
+- There is no C++ of our own. `crates/synclens/src/qt.rs` binds the few Qt calls that CXX-Qt lacks, and CXX-Qt generates the C++ glue during the build.
+- `scripts/install-files.sh` puts the files in place for every package, so add new ones there.
+
 ## Releasing
 
-1. On a branch, bump the version in `CMakeLists.txt`, `packaging/PKGBUILD` (`pkgver`, and reset `pkgrel=1`), `nix/package.nix` and the `v…` references in `README.md`. `scripts/check-version.sh` confirms they agree.
+1. On a branch, bump the version in `Cargo.toml` (then run `cargo check`, which updates `Cargo.lock`), `packaging/PKGBUILD` (`pkgver`, and reset `pkgrel=1`) and the `v…` references in `README.md`. `scripts/check-version.sh` confirms they agree.
 2. Open a pull request titled `release: X.Y.Z` and merge it. That is the release: on the push to `main`, `.github/workflows/release.yml` sees that `vX.Y.Z` has no tag yet, creates the annotated tag on the merge commit and builds the release from it. Pushes to `main` whose version is already tagged release nothing.
 3. Pushing a `vX.Y.Z` tag by hand also starts a release, if you need to tag a different commit.
 4. The workflow builds the release assets from the tag and attaches them to the release, creating it with generated notes if it doesn't exist. Edit the notes on the release page or with `gh release edit vX.Y.Z`.
@@ -48,12 +63,12 @@ scripts/build-tarball.sh     # build the per-user tarball into ./dist
 | `manifest.json`                       | `scripts/write-manifest.sh`  | `install.sh`: version, URL and SHA-256 per target |
 | `*.sha256`                            |                              | Checking a manual download                        |
 
-`scripts/install.sh` reads `manifest.json` from GitHub's latest-release download URL, so a release is available to it as soon as the workflow finishes. To rebuild a release's assets, run the Release workflow by hand with the tag; the build scripts come from the workflow's commit, so this also works for tags made before they existed.
+`scripts/install.sh` reads `manifest.json` from GitHub's latest-release download URL, so a release is available to it as soon as the workflow finishes. To rebuild a release's assets, run the Release workflow by hand with the tag; this works for 0.4.0 and later, since older tags are C++ and today's build scripts no longer build that.
 
 The tarball's binary links against the system Qt, so it is built against Qt 6.8, the oldest version supported; Qt keeps binary compatibility with newer 6.x releases.
 
 ### Why Qt 6.8 is the minimum
 
-The minimum Qt is the oldest one shipped by a maintained distribution, so the tarball and CI can be built and tested against a real system Qt rather than a separately downloaded one. That is Debian 13, with Qt 6.8, which is also a long-term-support Qt release. Qt 6.4, the previous minimum, is no longer supported by Qt, including its QtWebEngine, the embedded Chromium that renders the WebUI. No maintained distribution ships Qt 6.5 to 6.7. Users of Ubuntu 24.04 or Debian 12 can use the Nix package, which brings its own Qt. When Debian's next stable release becomes the oldest maintained distribution, raise the minimum to its Qt the same way: `CMakeLists.txt`, the container in both workflows, and the references in this file, `README.md` and `scripts/`.
+The minimum Qt is the oldest one shipped by a maintained distribution, so the tarball and CI can be built and tested against a real system Qt rather than a separately downloaded one. That is Debian 13, with Qt 6.8, which is also a long-term-support Qt release. Qt 6.4, the previous minimum, is no longer supported by Qt, including its QtWebEngine, the embedded Chromium that renders the WebUI. No maintained distribution ships Qt 6.5 to 6.7. Users of Ubuntu 24.04 or Debian 12 can use the Nix package, which brings its own Qt. When Debian's next stable release becomes the oldest maintained distribution, raise the minimum to its Qt the same way: the container in both workflows, and the references in this file, `README.md` and `scripts/`.
 
 The PKGBUILD builds the checkout it sits in rather than downloading a tarball, so there is no checksum to update after tagging.

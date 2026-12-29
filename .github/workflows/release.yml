@@ -11,7 +11,7 @@ name: Release
 # notes start with the install command; the app's updater runs the install.sh
 # attached to the release it updates to.
 #
-# Releases are tagged automatically: on a push to main whose CMakeLists.txt
+# Releases are tagged automatically: on a push to main whose Cargo.toml
 # version has no tag yet (a merged `release: X.Y.Z` pull request), the tag job
 # creates the annotated vX.Y.Z tag and this run builds and publishes it. Other
 # pushes to main find their version already tagged and stop there. Pushing a
@@ -63,7 +63,7 @@ jobs:
           if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
             tag="${INPUT_TAG:-${GITHUB_REF_NAME}}"
           else
-            version="$(sed -n 's/^project(SyncLens VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+            version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)"
             tag="v${version}"
             if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null; then
               echo "${tag} is already tagged; nothing to release."
@@ -91,8 +91,8 @@ jobs:
     steps:
       - name: Install build dependencies
         run: |
-          pacman -Syu --noconfirm --needed git cmake ninja pkgconf \
-            qt6-base qt6-webengine qt6-svg qt6-tools libsecret
+          pacman -Syu --noconfirm --needed git cargo lld \
+            qt6-base qt6-declarative qt6-svg qt6-webchannel qt6-webengine
 
       - name: Checkout tag
         uses: actions/checkout@v4
@@ -141,8 +141,8 @@ jobs:
         with:
           ref: ${{ env.TAG }}
 
-      # The build script comes from the workflow's commit, so tags made before
-      # it existed can still be built.
+      # The build script comes from the workflow's commit. It builds 0.4.0 and
+      # later; older tags are C++ and need the workflow of their time.
       - name: Checkout release tools
         uses: actions/checkout@v4
         with:
