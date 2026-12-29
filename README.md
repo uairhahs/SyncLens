@@ -41,12 +41,12 @@ SyncLens wraps the Resilio Sync WebUI without replacing or reimplementing anythi
 - **Credential storage**: passwords kept per instance in GNOME Keyring or KWallet (when available)
 - **Session persistence**: stays signed in across restarts using a persistent browser profile per instance
 - **WebUI themes**: Catppuccin and other bundled palettes, custom themes and a user stylesheet (see [Themes](#themes))
-- **Icon themes**: your icon theme can restyle the app and tray icons (see [Icon themes](#icon-themes))
+- **Icon themes**: your icon theme can restyle the app menu and tray icons (see [Icon themes](#icon-themes))
 - **In-app updates**: checks GitHub releases at start and once a day, and installs a new one from a banner in the window
 - **Start minimized and launch on login**: start straight to the tray, via an XDG autostart entry or the optional systemd user service
 - **One copy at a time**: launching SyncLens while it runs, from the menu, autostart or the service, shows the running window instead of starting a second copy
 - **Window geometry**: remembers each instance window's size and position
-- **Packaging**: Arch `PKGBUILD` and a Nix flake
+- **Packaging**: an Arch package, a per-user install for other distributions and a Nix flake
 
 ---
 
@@ -176,11 +176,13 @@ SyncLens loads its icons from your icon theme first and falls back to its bundle
 
 | Icon name                  | Used for                    |
 | -------------------------- | --------------------------- |
-| `synclens`                 | App icon and notifications  |
+| `synclens`                 | App menu and notifications  |
 | `synclens-tray-healthy`    | Tray: running               |
 | `synclens-tray-connecting` | Tray: connecting or unknown |
 | `synclens-tray-stopped`    | Tray: daemon stopped        |
 | `synclens-tray-error`      | Tray: unreachable or error  |
+
+SyncLens's own windows always use the bundled icon.
 
 The installed tray icons use KDE's `current-color-scheme` stylesheet, so Plasma paints their arrows in the panel's text colour.
 
