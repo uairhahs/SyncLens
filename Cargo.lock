@@ -1809,7 +1809,7 @@ dependencies = [
 
 [[package]]
 name = "synclens"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -1826,7 +1826,7 @@ dependencies = [
 
 [[package]]
 name = "synclens-core"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1846,7 +1846,7 @@ dependencies = [
 
 [[package]]
 name = "synclensctl"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "chrono",
  "rustix",

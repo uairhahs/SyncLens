@@ -2,8 +2,10 @@
   lib,
   rustPlatform,
   qt6,
+  aws-lc,
   libGL,
   llvmPackages,
+  pkg-config,
   zstd,
 }:
 
@@ -21,6 +23,7 @@ let
     version = (lib.importTOML ../Cargo.toml).workspace.package.version;
     cargoLock.lockFile = ../Cargo.lock;
     nativeBuildInputs = [
+      pkg-config
       qt6.wrapQtAppsHook
       # The wrapped lld: without it CXX-Qt falls back to gold, which is deprecated.
       llvmPackages.bintools
@@ -28,6 +31,8 @@ let
     ];
     buildInputs = [
       qt6.qtbase
+      # Newer nixpkgs builds aws-lc-sys against the system library.
+      aws-lc
       libGL
     ]
     ++ modules;
