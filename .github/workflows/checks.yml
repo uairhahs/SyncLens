@@ -179,7 +179,9 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: clippy-${{ runner.arch }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'flake.nix', 'flake.lock') }}
+          key: clippy-${{ runner.arch }}-${{ hashFiles('flake.nix', 'flake.lock') }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
+          # After a version bump, Cargo reuses whatever has not changed.
+          restore-keys: clippy-${{ runner.arch }}-${{ hashFiles('flake.nix', 'flake.lock') }}-
 
       - name: Format
         run: nix develop --command cargo fmt --check
