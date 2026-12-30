@@ -6,6 +6,7 @@
   libGL,
   llvmPackages,
   pkg-config,
+  writeText,
   zstd,
 }:
 
@@ -19,9 +20,18 @@ let
     qtwebengine
   ];
 
+  inherit ((lib.importTOML ../Cargo.toml).workspace.package) version;
+
+  # Without our version, so that a release does not rebuild the dependencies.
+  unversioned = lib.replaceStrings [ "version = \"${version}\"" ] [ "version = \"0.0.0\"" ];
+  depsManifest = writeText "Cargo.toml" (unversioned (lib.readFile ../Cargo.toml));
+  depsLock = writeText "Cargo.lock" (
+    lib.concatMapStringsSep "[[package]]" (
+      package: if lib.hasInfix "\nsource = " package then package else unversioned package
+    ) (lib.splitString "[[package]]" (lib.readFile ../Cargo.lock))
+  );
+
   common = {
-    version = (lib.importTOML ../Cargo.toml).workspace.package.version;
-    cargoLock.lockFile = ../Cargo.lock;
     nativeBuildInputs = [
       pkg-config
       qt6.wrapQtAppsHook
@@ -52,16 +62,16 @@ let
     common
     // {
       pname = "synclens-deps";
+      version = "0";
+      cargoLock.lockFile = depsLock;
       src = lib.fileset.toSource {
         root = ../.;
-        fileset = lib.fileset.unions [
-          ../Cargo.lock
-          ../Cargo.toml
-          (lib.fileset.fileFilter (file: file.name == "Cargo.toml") ../crates)
-        ];
+        fileset = lib.fileset.fileFilter (file: file.name == "Cargo.toml") ../crates;
       };
       # Empty crates in place of ours.
       postPatch = ''
+        cp ${depsManifest} Cargo.toml
+        cp ${depsLock} Cargo.lock
         mkdir crates/{synclens,synclens-core,synclensctl}/src
         touch crates/synclens-core/src/lib.rs
         echo 'fn main() {}' | tee crates/synclens/src/main.rs >crates/synclensctl/src/main.rs
@@ -69,6 +79,10 @@ let
       preBuild = setQmake;
       doCheck = false;
       dontFixup = true;
+      # Compression hides most store paths in the archive, but not reliably. One
+      # that shows would pull all of Qt into CI's cache.
+      __structuredAttrs = true;
+      unsafeDiscardReferences.out = true;
       # An archive keeps the file times, which Cargo compares.
       installPhase = ''
         tar -c target | zstd -T0 -o $out
@@ -78,6 +92,8 @@ let
 in
 rustPlatform.buildRustPackage (common // {
   pname = "synclens";
+  inherit version;
+  cargoLock.lockFile = ../Cargo.lock;
 
   src = lib.fileset.toSource {
     root = ../.;
