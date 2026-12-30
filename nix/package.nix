@@ -3,6 +3,7 @@
   rustPlatform,
   qt6,
   libGL,
+  llvmPackages,
   zstd,
 }:
 
@@ -21,6 +22,8 @@ let
     cargoLock.lockFile = ../Cargo.lock;
     nativeBuildInputs = [
       qt6.wrapQtAppsHook
+      # The wrapped lld: without it CXX-Qt falls back to gold, which is deprecated.
+      llvmPackages.bintools
       zstd
     ];
     buildInputs = [
@@ -28,6 +31,7 @@ let
       libGL
     ]
     ++ modules;
+    env.RUSTFLAGS = "-C link-arg=-fuse-ld=lld";
   };
 
   # One prefix with every module, since CXX-Qt asks qmake where Qt is. Set in
