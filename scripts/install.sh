@@ -31,6 +31,7 @@ PREFIX="${SYNCLENS_PREFIX:-${HOME}/.local}"
 DATA_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}"
 STATE_DIR="${DATA_HOME}/synclens"
 FILES_LIST="${STATE_DIR}/installed-files"
+DEBIAN_PACKAGES="qml6-module-qtwebengine qml6-module-qtwebchannel qml6-module-qtquick-controls qml6-module-qtquick-dialogs qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtqml-models qt6-svg-plugins"
 
 TAG=""
 FORCE=0
@@ -276,6 +277,26 @@ install_arch() {
 
 # ---- per-user tarball ------------------------------------------------------
 
+# Prints the Qt Quick modules SyncLens imports that are not installed. They are
+# in a "qml" folder near the Qt library that ldd found.
+missing_qml_modules() { # ldd's output
+	local lib dir qml="" module
+	lib="$(sed -n 's/.*libQt6Qml\.so\.6 => \([^ ]*\).*/\1/p' <<<"$1")"
+	lib="${lib%/*}"
+	for dir in "${lib}/qt6/qml" "${lib}/qt-6/qml" "${lib}/qml"; do
+		if [[ -d ${dir} ]]; then
+			qml="${dir}"
+			break
+		fi
+	done
+	for module in QtQml/Models QtQuick QtQuick/Controls/Fusion QtQuick/Dialogs QtQuick/Layouts \
+		QtQuick/Window QtWebChannel QtWebEngine; do
+		if [[ -z ${qml} || ! -f "${qml}/${module}/qmldir" ]]; then
+			printf '\tQML module %s => not found\n' "${module//\//.}"
+		fi
+	done
+}
+
 install_user() {
 	tar -xzf "${file}" -C "${tmp}"
 	local root
@@ -283,18 +304,24 @@ install_user() {
 	[[ -x "${root}/bin/synclens" ]] || die "the tarball has no bin/synclens"
 
 	# The binary uses the system's Qt: check every library resolves (Qt 6.8+,
-	# QtWebEngine, libsecret, glibc) and that the loader accepts its
+	# QtWebEngine, glibc) and that the loader accepts its
 	# relocations (-r), before replacing anything. Without -r, a binary the
 	# loader refuses at startup (exit 127) passes.
 	local libs missing ldd_status=0
 	libs="$(ldd -r "${root}/bin/synclens" 2>&1)" || ldd_status=$?
 	missing="$(grep -E 'not found' <<<"${libs}" || true)"
+	# Qt Quick loads its modules at startup, so they are not among those
+	# libraries. Debian packages each one separately.
+	# Releases before 0.4.0 use none.
+	if [[ -z ${missing} && ${libs} == *libQt6WebEngineQuick.so* ]]; then
+		missing="$(missing_qml_modules "${libs}")"
+	fi
 	if [[ -n ${missing} ]]; then
-		say "error: SyncLens needs libraries this system lacks:" >&2
+		say "error: SyncLens needs parts of Qt this system lacks:" >&2
 		say "${missing}" >&2
-		say "Install Qt 6.8 or later with QtWebEngine and QtSvg, and libsecret, for example:" >&2
-		say "  Debian 13+, Ubuntu 25.10+: sudo apt install libqt6webenginewidgets6 libqt6svg6 libsecret-1-0" >&2
-		say "  Fedora:                    sudo dnf install qt6-qtwebengine qt6-qtsvg libsecret" >&2
+		say "Install Qt 6.8 or later with QtWebEngine and QtSvg, for example:" >&2
+		say "  Debian 13+, Ubuntu 25.10+: sudo apt install ${DEBIAN_PACKAGES}" >&2
+		say "  Fedora:                    sudo dnf install qt6-qtwebengine qt6-qtdeclarative qt6-qtsvg" >&2
 		exit 1
 	fi
 	if [[ ${ldd_status} -ne 0 ]]; then

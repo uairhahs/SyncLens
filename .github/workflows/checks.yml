@@ -48,8 +48,8 @@ jobs:
     steps:
       - name: Install build dependencies
         run: |
-          pacman -Syu --noconfirm --needed git cmake ninja pkgconf namcap \
-            qt6-base qt6-webengine qt6-svg qt6-tools libsecret
+          pacman -Syu --noconfirm --needed git cargo lld namcap \
+            qt6-base qt6-declarative qt6-svg qt6-webchannel qt6-webengine
 
       - name: Checkout code
         uses: actions/checkout@v4
@@ -88,7 +88,7 @@ jobs:
           if-no-files-found: error
 
   debian:
-    # Debian 13 ships Qt 6.8, the oldest version CMakeLists.txt accepts and
+    # Debian 13 ships Qt 6.8, the oldest version SyncLens supports and
     # the oldest Qt of any maintained distribution.
     name: Build (Debian 13, Qt 6.8) and per-user install
     runs-on: ubuntu-latest
@@ -117,7 +117,7 @@ jobs:
           export HOME="${RUNNER_TEMP}/home" SYNCLENS_RELEASES_URL="file://${release}"
           mkdir -p "${HOME}"
           scripts/install.sh
-          test -x "${HOME}/.local/bin/synclens"
+          "${HOME}/.local/bin/synclens" --version | grep -q "SyncLens ${version}"
           grep -q "^Exec=${HOME}/.local/bin/synclens$" "${HOME}/.local/share/applications/synclens.desktop"
           scripts/install.sh | grep -q "up to date"
           scripts/install.sh --uninstall
@@ -158,9 +158,12 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
-  nix:
-    name: Build (Nix flake)
+  rust:
+    name: Format and clippy
     runs-on: ubuntu-latest
+    env:
+      # Smaller, so quicker to cache.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -168,13 +171,68 @@ jobs:
       - name: Install Nix
         uses: cachix/install-nix-action@v31
 
+      # Mostly CXX-Qt's C++, which takes minutes to compile. The flake decides
+      # the compiler and Qt.
+      - name: Cache compiled dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: clippy-${{ runner.arch }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'flake.nix', 'flake.lock') }}
+
+      - name: Format
+        run: nix develop --command cargo fmt --check
+
+      - name: Clippy
+        run: nix develop --command cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  nix:
+    name: Build (Nix flake) and tests
+    runs-on: ubuntu-latest
+    env:
+      DEPS_CACHE: /tmp/synclens-deps
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+
+      # The store path is a hash of everything the dependencies are built from.
+      - name: Find the dependencies' store path
+        id: deps
+        run: echo "path=$(nix eval --raw .#synclens.deps.outPath)" >>"${GITHUB_OUTPUT}"
+
+      - name: Cache compiled dependencies
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.DEPS_CACHE }}
+          key: nix-deps-${{ steps.deps.outputs.path }}
+
+      - name: Load the dependencies
+        if: steps.cache.outputs.cache-hit == 'true'
+        env:
+          DEPS: ${{ steps.deps.outputs.path }}
+        run: nix copy --no-check-sigs --from "file://${DEPS_CACHE}" "${DEPS}"
+
+      - name: Build the dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          DEPS: ${{ steps.deps.outputs.path }}
+        run: |
+          nix build .#synclens.deps --no-link --print-build-logs
+          nix copy --to "file://${DEPS_CACHE}?compression=zstd" "${DEPS}"
+
+      # Runs cargo test as well.
       - name: nix build
         run: nix build .#synclens --print-build-logs
 
   gate:
     name: Build gate
     if: always()
-    needs: [lint, arch, debian, nix]
+    needs: [lint, arch, debian, rust, nix]
     runs-on: ubuntu-latest
     steps:
       - name: Require every check to succeed

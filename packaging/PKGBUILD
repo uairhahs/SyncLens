@@ -5,31 +5,34 @@
 # tagging. Release packages are built the same way by
 # .github/workflows/release.yml and attached to each GitHub release.
 pkgname=synclens
-pkgver=0.3.1
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="Unofficial Qt wrapper for the Resilio Sync WebUI"
 arch=('x86_64')
 url="https://github.com/uairhahs/SyncLens"
 license=('MIT')
 depends=(
-    'qt6-webengine'
-    'qt6-webchannel'
+    'glibc'
+    'hicolor-icon-theme'
+    'libgcc'
+    'libstdc++'
     'qt6-base'
-    'qt6-svg'
+    'qt6-declarative'
+    'qt6-svg'         # draws the icons
+    'qt6-webchannel'
+    'qt6-webengine'
 )
 optdepends=(
-    'libsecret: secure credential storage via GNOME Keyring or KWallet'
+    'org.freedesktop.secrets: saved passwords, in GNOME Keyring or KWallet'
 )
 makedepends=(
-    'cmake'
-    'ninja'
-    'qt6-tools'       # for moc/rcc/uic
-    'libsecret'       # optional at runtime, required at build time to enable the feature
-    'pkgconf'
+    'cargo'
+    'lld'             # CXX-Qt's objects do not link with GNU ld
 )
 install=synclens.install
-# No synclens-debug package: nothing ships or uses it.
-options=('!debug')
+# No synclens-debug package: nothing ships or uses it. No LTO: lld cannot read
+# GCC's.
+options=('!debug' '!lto')
 source=()
 
 _srcroot() {
@@ -38,16 +41,14 @@ _srcroot() {
 }
 
 build() {
-    cmake \
-        -B build \
-        -S "$(_srcroot)" \
-        -G Ninja \
-        -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_INSTALL_PREFIX=/usr
-    cmake --build build
+    export QMAKE=/usr/bin/qmake6
+    export RUSTFLAGS="${RUSTFLAGS} -C link-arg=-fuse-ld=lld --remap-path-prefix=$srcdir=src --remap-path-prefix=$HOME=home"
+    # See scripts/build-tarball.sh.
+    export CXXFLAGS="${CXXFLAGS} -mno-direct-extern-access -ffile-prefix-map=$srcdir=src"
+    cargo build --release --locked \
+        --manifest-path "$(_srcroot)/Cargo.toml" --target-dir "$srcdir/target"
 }
 
 package() {
-    DESTDIR="$pkgdir" cmake --install build
-    install -Dm644 "$(_srcroot)/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    CARGO_TARGET_DIR="$srcdir/target" "$(_srcroot)/scripts/install-files.sh" /usr "$pkgdir"
 }

@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/icons">
+        <file alias="synclens.svg">../../resources/icons/synclens.svg</file>
+    </qresource>
+</RCC>

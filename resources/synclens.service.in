@@ -7,7 +7,7 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
-# Filled in by CMake with the install location; the per-user installer
+# Filled in by scripts/install-files.sh; the per-user installer
 # (scripts/install.sh --user) rewrites it to the installed path.
 ExecStart=@SYNCLENS_BINDIR@/synclens
 Restart=on-failure
